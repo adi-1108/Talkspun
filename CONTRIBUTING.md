@@ -32,7 +32,7 @@ You need a Mac with Apple silicon and macOS 15 or later.
 ## Good places to start
 
 - **Wrong text?** Open an issue with what you said and what you got. A sentence that fails is the most useful report there is.
-- **Your language.** TinyASR covers 75 languages, but cleanup, spoken punctuation and numbers are English only today.
+- **Your language.** TinyASR covers 73 languages, but cleanup, spoken punctuation and numbers are English only today.
 - **An app where typing fails.** Tell us which one, or look at `TextInserter.swift`.
 - Issues marked [`good first issue`](https://github.com/adi-1108/Liltpad/labels/good%20first%20issue).
 
