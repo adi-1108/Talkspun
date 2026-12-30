@@ -1,0 +1,31 @@
+name: Something is broken
+description: Text is wrong, missing or in the wrong place, or the app misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For wrong text, write what you said and what Liltpad wrote. Leave out anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Open Notes
+        2. Hold Right Option and say "…"
+        3. …
+  - type: input
+    id: versions
+    attributes:
+      label: Liltpad version, macOS version and Mac model
+      placeholder: 1.0.0, macOS 27.3, MacBook Pro M5
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Microphone, language pack and the app you typed into
+      placeholder: AirPods Pro, English, Slack
