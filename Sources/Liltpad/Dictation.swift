@@ -33,6 +33,9 @@ final class Dictation {
     private var destination: Task<Destination, Never>?
     private var drafts: Task<Void, Never>?
     private var limit: Task<Void, Never>?
+    private var opening: Task<SampleBuffer, any Error>?
+    /// A cancelled recording may still be opening or closing the microphone. The next one waits for it.
+    private var closing: Task<Void, Never>?
 
     init(model: AppModel, parts: Parts, ownBundleID: String?, cue: @escaping (Cue) -> Void = { _ in },
          recordChanged: @escaping () -> Void = {}) {
@@ -72,22 +75,30 @@ final class Dictation {
         self.parts.speech.warmUp()
         self.parts.finisher.warmUp()
 
+        await self.closing?.value
+        // Cancelled while waiting: the microphone was never opened for this run.
+        guard run == self.run else { return }
+        let audio = self.parts.audio
+        let microphoneID = self.model.preferences.microphoneID
+        let opening = Task { [weak self] in
+            try await audio.start(
+                microphoneID: microphoneID,
+                level: { level in Task { @MainActor in self?.show(level, run: run) } },
+                failure: { reason in Task { @MainActor in await self?.microphoneLost(reason, run: run) } }
+            )
+        }
+        self.opening = opening
         let buffer: SampleBuffer
         do {
-            buffer = try await self.parts.audio.start(
-                microphoneID: self.model.preferences.microphoneID,
-                level: { [weak self] level in Task { @MainActor in self?.show(level, run: run) } },
-                failure: { [weak self] reason in Task { @MainActor in await self?.microphoneLost(reason, run: run) } }
-            )
+            buffer = try await opening.value
         } catch {
             guard run == self.run else { return }
             self.model.phase = .failed(error.localizedDescription)
             return
         }
-        guard run == self.run, self.model.phase == .starting else {
-            _ = await self.parts.audio.stop()
-            return
-        }
+        // `cancel` closes what it interrupted.
+        guard run == self.run, self.model.phase == .starting else { return }
+        self.opening = nil
         self.parts.speech.begin(utterance: run, buffer: buffer)
         self.model.phase = .listening
         self.model.listeningSince = .now
@@ -158,16 +169,25 @@ final class Dictation {
 
     func cancel() async {
         guard self.model.phase == .starting || self.model.phase == .listening else { return }
-        let opened = self.model.phase == .listening
         let old = self.run
+        let opening = self.opening
+        let opened = self.model.phase == .listening
+        self.opening = nil
         self.run += 1
         self.endTimers()
         self.parts.speech.cancel(utterance: old)
         self.model.draft = ""
         self.model.phase = .idle
         self.cue(.cancel)
-        // While the microphone is still opening, `start` sees the new run number and closes it.
-        if opened { _ = await self.parts.audio.stop() }
+        guard opened || opening != nil else { return }
+        let audio = self.parts.audio
+        let closing = Task {
+            // Nothing to close when opening failed.
+            if let opening, (try? await opening.value) == nil { return }
+            _ = await audio.stop()
+        }
+        self.closing = closing
+        await closing.value
     }
 
     private func keep(_ record: TranscriptRecord) {

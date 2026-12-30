@@ -11,6 +11,7 @@ private final class Microphone: AudioCapturing, @unchecked Sendable {
     var error: (any Error)?
     private(set) var starts = 0
     private(set) var stops = 0
+    private(set) var isOpen = false
     private(set) var failure: (@Sendable (String) -> Void)?
 
     func microphones() -> [LiltpadModel.Microphone] { [] }
@@ -20,12 +21,17 @@ private final class Microphone: AudioCapturing, @unchecked Sendable {
         self.failure = failure
         if self.opening > .zero { try await Task.sleep(for: self.opening) }
         if let error { throw error }
+        self.isOpen = true
         let buffer = SampleBuffer()
         buffer.append(self.samples)
         level(0.5)
         return buffer
     }
-    func stop() async -> [Float] { self.stops += 1; return self.samples }
+    func stop() async -> [Float] {
+        self.stops += 1
+        self.isOpen = false
+        return self.samples
+    }
 }
 
 private final class Speech: SpeechRecognizing, @unchecked Sendable {
@@ -138,6 +144,22 @@ private struct Bench {
         #expect(bench.model.phase == .idle)
         #expect(bench.microphone.stops == 1)
         #expect(bench.inserter.inserted.isEmpty && bench.store.records.isEmpty)
+    }
+
+    @Test func aNewRecordingSurvivesTheOneCancelledBeforeIt() async throws {
+        let bench = Bench()
+        bench.microphone.opening = .milliseconds(60)
+        async let first: Void = bench.dictation.start()
+        try await Task.sleep(for: .milliseconds(20))
+        async let cancelled: Void = bench.dictation.cancel()
+        try await Task.sleep(for: .milliseconds(5))
+        await bench.dictation.start()
+        _ = await (first, cancelled)
+        #expect(bench.model.phase == .listening)
+        #expect(bench.microphone.isOpen)
+        await bench.dictation.stop()
+        #expect(bench.inserter.inserted == ["Hello There"])
+        #expect(bench.microphone.starts == 2 && bench.microphone.stops == 2)
     }
 
     @Test func cancelThrowsTheWordsAway() async {
