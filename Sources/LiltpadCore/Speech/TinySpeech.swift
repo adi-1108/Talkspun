@@ -1,0 +1,344 @@
+// Speech to text with TinyASR: picks the language pack, decodes finished sentences while the user still talks, and
+// keeps the weights in memory only while they are needed.
+// Adapted from FluidVoice (GPLv3), TinyASRProvider.swift.
+import Foundation
+import LiltpadModel
+
+public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
+    /// One recording that is decoded ahead of time. TinyASR finishes a sentence at each longer pause, so only the last
+    /// one is left when the recording stops.
+    private final class WorkAhead: @unchecked Sendable {
+        let utterance: Int
+        let buffer: SampleBuffer
+        /// Guarded by `stateLock`.
+        var isRecording = true
+        /// Guarded by `engineLock`.
+        var pass: SpeechPass?
+
+        init(utterance: Int, buffer: SampleBuffer) {
+            self.utterance = utterance
+            self.buffer = buffer
+        }
+    }
+
+    /// The language heard in an utterance that is still growing. The utterance is recognized by its first second.
+    private struct Route {
+        var start: [Float]
+        var voice: Voice
+        /// How much audio that is based on. After twice as much it is time to listen again.
+        var heard: Int
+    }
+
+    private enum Purpose {
+        case preview(epoch: Int)
+        case final(WorkAhead?)
+        case file(progress: (@Sendable (Double) -> Void)?)
+
+        var isPreview: Bool { if case .preview = self { true } else { false } }
+    }
+
+    private let files: PackFolder
+    private let idleSeconds: Double
+
+    /// One decode at a time. Guards the models, `route` and the passes of work ahead.
+    private let engineLock = NSLock()
+    private var weights: PackWeights?
+    private var languageCheck: LanguageCheck?
+    private var route: Route?
+    /// The best guess for the next recording.
+    private var lastVoice: Voice?
+    private var release: Task<Void, Never>?
+    /// Seconds of audio that `finish` did not have to decode again. For tests.
+    private(set) var reusedChunks = 0
+
+    /// Held only for a moment, never during a decode.
+    private let stateLock = NSLock()
+    private var packs: [String] = []
+    private var live: WorkAhead?
+    private var finishing = 0
+    /// Goes up when a recording ends. Previews started before that give up.
+    private var epoch = 0
+
+    /// `models` is the folder that `PackStore` fills.
+    public init(models: URL, idleSeconds: Double = 20) {
+        self.files = PackFolder(root: models)
+        self.idleSeconds = idleSeconds
+    }
+
+    deinit { self.release?.cancel() }
+
+    // MARK: - Loading
+
+    public func prepare(packs wanted: [String]) async throws {
+        var seen = Set<String>()
+        let packs = wanted.filter { self.files.hasPack($0) && seen.insert($0).inserted }
+        guard let first = packs.first else { throw SpeechError.noPack }
+        try await self.run {
+            self.engineLock.lock()
+            defer { self.engineLock.unlock() }
+            guard packs != self.stateLock.withLock({ self.packs }) else { return }
+            self.releaseModels()
+            // Checks the file now, not at the first dictation.
+            try self.load(first)
+            self.lastVoice = nil
+            self.stateLock.withLock { self.packs = packs }
+            self.releaseWhenIdle()
+        }
+    }
+
+    public func warmUp() {
+        Task.detached(executorPreference: WaitingRoom.dictation, priority: .userInitiated) { [weak self] in self?.loadModels() }
+    }
+
+    private func loadModels() {
+        self.engineLock.lock()
+        defer { self.engineLock.unlock() }
+        let packs = self.stateLock.withLock { self.packs }
+        guard !packs.isEmpty else { return }
+        // An error shows up again at the first decode.
+        _ = try? self.load(self.guess(packs).pack)
+        if Self.needCheck(packs) { self.loadLanguageCheck() }
+        self.releaseWhenIdle()
+    }
+
+    /// Needs `engineLock`.
+    private func releaseModels() {
+        self.stateLock.withLock { self.live }?.pass = nil
+        self.weights = nil
+        self.languageCheck = nil
+        self.route = nil
+    }
+
+    /// False once the weights were released. For tests.
+    var isLoaded: Bool { self.engineLock.withLock { self.weights != nil || self.languageCheck != nil } }
+
+    /// Needs `engineLock`.
+    @discardableResult
+    private func load(_ pack: String) throws -> PackWeights {
+        if let weights, weights.pack == pack { return weights }
+        self.weights = nil // Two packs are never needed at once.
+        let loaded = try PackWeights(pack: pack, files: self.files)
+        self.weights = loaded
+        return loaded
+    }
+
+    private func loadLanguageCheck() {
+        if self.languageCheck == nil { self.languageCheck = LanguageCheck(files: self.files) }
+    }
+
+    /// Needs `engineLock`. Starts the idle time over.
+    private func releaseWhenIdle() {
+        self.release?.cancel()
+        self.release = Task.detached(executorPreference: WaitingRoom.dictation, priority: .utility) { [weak self, idleSeconds] in
+            do { try await Task.sleep(for: .seconds(idleSeconds)) } catch { return }
+            self?.engineLock.withLock {
+                guard !Task.isCancelled else { return }
+                self?.releaseModels()
+                // Freed scratch buffers stay in empty malloc regions. Give those pages back once per idle spell.
+                malloc_zone_pressure_relief(nil, 0)
+            }
+        }
+    }
+
+    // MARK: - Dictation
+
+    /// Always follow with `finish` or `cancel`.
+    public func begin(utterance: Int, buffer: SampleBuffer) {
+        let work = WorkAhead(utterance: utterance, buffer: buffer)
+        self.stateLock.withLock {
+            self.live?.isRecording = false
+            self.live = work
+        }
+        Task.detached(executorPreference: WaitingRoom.dictation, priority: .userInitiated) { [weak self] in
+            while let pause = self?.workAhead(work) {
+                do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
+            }
+        }
+    }
+
+    public func preview(_ samples: [Float]) async -> String? {
+        guard samples.count >= 1600 else { return nil }
+        let epoch = self.stateLock.withLock { self.epoch }
+        return try? await self.run { try self.decode(samples, for: .preview(epoch: epoch)) }.text
+    }
+
+    public func finish(utterance: Int, samples: [Float]) async throws -> RecognizedSpeech {
+        let work = self.stateLock.withLock {
+            self.epoch += 1
+            self.finishing += 1
+            return self.endRecording(utterance)
+        }
+        defer { self.stateLock.withLock { self.finishing -= 1 } }
+        return try await self.run { try self.decode(Self.padded(samples), for: .final(work)) }
+    }
+
+    public func cancel(utterance: Int) {
+        self.stateLock.withLock {
+            if self.endRecording(utterance) != nil { self.epoch += 1 }
+        }
+    }
+
+    /// Needs `stateLock`.
+    private func endRecording(_ utterance: Int) -> WorkAhead? {
+        guard let work = self.live, work.utterance == utterance else { return nil }
+        work.isRecording = false
+        self.live = nil
+        return work
+    }
+
+    public func transcribe(_ samples: [Float], progress: (@Sendable (Double) -> Void)? = nil) async throws -> RecognizedSpeech {
+        try await self.run(in: .files) { try self.decode(Self.padded(samples), for: .file(progress: progress)) }
+    }
+
+    /// Short words like "yes" or "stop" are only heard with a second of audio around them.
+    private static func padded(_ samples: [Float]) -> [Float] {
+        guard !samples.isEmpty, samples.count < 16_000 else { return samples }
+        return samples + [Float](repeating: 0, count: 16_000 - samples.count)
+    }
+
+    /// Off the caller's thread, and cancelled with it.
+    private func run<Value: Sendable>(in room: WaitingRoom = .dictation, _ body: @escaping @Sendable () throws -> Value) async throws -> Value {
+        let task = Task.detached(executorPreference: room, priority: .userInitiated, operation: body)
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    // MARK: - Decoding
+
+    private func decode(_ samples: [Float], for purpose: Purpose) throws -> RecognizedSpeech {
+        guard !samples.isEmpty else { return RecognizedSpeech(text: "") }
+        self.engineLock.lock()
+        defer {
+            self.releaseWhenIdle()
+            self.engineLock.unlock()
+        }
+        let packs = self.stateLock.withLock { self.packs }
+        guard !packs.isEmpty else { throw SpeechError.noPack }
+        switch purpose {
+        case .preview:
+            return try self.pass(over: samples, self.voiceSoFar(count: samples.count, packs) { Array(samples.prefix($0)) }, for: purpose)
+        case .file:
+            return try self.pass(over: samples, self.voice(in: samples, among: packs), for: purpose)
+        case let .final(work):
+            let guess = work?.pass?.voice ?? self.guess(packs)
+            guard Self.needCheck(packs) else { return try self.pass(over: samples, guess, for: purpose) }
+            // The language check alone decides, exactly as if it ran first. It takes up to 40 ms, so decode in the
+            // likely language meanwhile: usually it is the right one.
+            let check = CheckResult()
+            let group = DispatchGroup()
+            DispatchQueue.global(qos: .userInitiated).async(group: group) { check.finish(self.voice(in: samples, among: packs)) }
+            let attempt = Result { try self.pass(over: samples, guess, for: purpose) { check.rulesOut(guess) } }
+            group.wait() // Also after an error: the check uses models this lock protects.
+            let voice = check.voice ?? guess
+            self.lastVoice = voice
+            return try voice == guess ? attempt.get() : self.pass(over: samples, voice, for: purpose)
+        }
+    }
+
+    /// False when there is nothing to choose from.
+    private static func needCheck(_ packs: [String]) -> Bool { Set(packs.flatMap(PackCatalog.languageCodes(of:))).count > 1 }
+
+    /// Needs `engineLock`.
+    private func guess(_ packs: [String]) -> Voice { self.lastVoice ?? Voice(firstOf: packs) }
+
+    /// Needs `engineLock`, or a caller that holds it and waits.
+    private func voice(in samples: [Float], among packs: [String]) -> Voice {
+        guard Self.needCheck(packs) else { return Voice(firstOf: packs) }
+        self.loadLanguageCheck()
+        return self.languageCheck?.voice(in: samples, among: packs) ?? Voice(firstOf: packs)
+    }
+
+    /// The language of a recording that is still going on, for previews and work ahead. The first second often sounds
+    /// like several languages, so it listens again after 2, 4, 8, 16 and 32 seconds. Needs `engineLock`.
+    private func voiceSoFar(count: Int, _ packs: [String], _ beginning: (Int) -> [Float]) -> Voice {
+        guard Self.needCheck(packs), count >= 16_000 else { return self.guess(packs) }
+        let start = beginning(16_000)
+        if let route, route.start == start, count < 2 * route.heard || route.heard >= 32 * 16_000 { return route.voice }
+        let voice = self.voice(in: beginning(min(count, 60 * 16_000)), among: packs)
+        self.route = Route(start: start, voice: voice, heard: count)
+        return voice
+    }
+
+    /// One pass in this language. Throws `CancellationError` when the result is not wanted any more. Needs `engineLock`.
+    private func pass(over samples: [Float], _ voice: Voice, for purpose: Purpose,
+                      abandon: () -> Bool = { false }) throws -> RecognizedSpeech {
+        func unwanted() -> Bool {
+            if case let .preview(epoch) = purpose, self.previewShouldYield(epoch) { return true }
+            return abandon()
+        }
+        if unwanted() { throw CancellationError() }
+        let pass: SpeechPass
+        if case let .final(work?) = purpose, let ahead = work.pass, ahead.voice == voice, ahead.isPrefix(of: samples) {
+            pass = ahead
+            work.pass = nil
+            self.weights = ahead.weights
+            self.reusedChunks += pass.pushed / SpeechPass.chunk
+        } else {
+            pass = try SpeechPass(voice, self.load(voice.pack), beam: purpose.isPreview ? 1 : 4)
+        }
+        while pass.advance(samples, unwanted: unwanted) {
+            try Task.checkCancellation()
+            if unwanted() { throw CancellationError() }
+            if case let .file(progress) = purpose {
+                progress?(Double(pass.pushed) / Double(samples.count))
+                self.letDictationGoFirst()
+            }
+        }
+        pass.finish(unwanted: unwanted)
+        if unwanted() { throw CancellationError() }
+        return pass.result
+    }
+
+    private func previewShouldYield(_ epoch: Int) -> Bool {
+        // The second case: it was asked for when the recording had stopped already.
+        self.stateLock.withLock { epoch != self.epoch || (self.finishing > 0 && self.live == nil) }
+    }
+
+    /// A long file must not hold up someone who starts to talk. The pass keeps its own weights alive.
+    private func letDictationGoFirst() {
+        func isDictating() -> Bool { self.stateLock.withLock { self.live != nil || self.finishing > 0 } }
+        guard isDictating() else { return }
+        self.engineLock.unlock()
+        while isDictating(), !Task.isCancelled { usleep(20_000) }
+        self.engineLock.lock()
+    }
+
+    /// Decodes the next whole chunk of a recording, if there is one. Returns the milliseconds to wait before the next
+    /// call, or nil when there is nothing left to do. Nothing done here is trusted: `finish` takes it over only when the
+    /// pack and every sample are what it would have decoded itself.
+    private func workAhead(_ work: WorkAhead) -> Int? {
+        // Never queue behind a preview: this thread can do something else.
+        guard self.engineLock.try() else { return 20 }
+        defer { self.engineLock.unlock() }
+        // Read with `engineLock` held: once the final pass has it, this never touches the pass again.
+        let (isRecording, packs) = self.stateLock.withLock { (work.isRecording, self.packs) }
+        guard isRecording else { return nil }
+        guard !packs.isEmpty else { return 200 }
+        let chunk = SpeechPass.chunk
+        guard work.buffer.count >= (work.pass?.pushed ?? 0) + chunk else { return 50 }
+
+        let voice = self.voiceSoFar(count: work.buffer.count, packs) { work.buffer.range(from: 0, count: $0) }
+        if work.pass?.voice != voice {
+            // Another language than expected: starts over. On an error the final pass decodes from the start and reports it.
+            work.pass = nil
+            guard let pass = try? SpeechPass(voice, self.load(voice.pack), beam: 4) else { return nil }
+            work.pass = pass
+        }
+        guard let pass = work.pass else { return nil }
+        let start = pass.pushed
+        let next = work.buffer.range(from: start, count: chunk)
+        guard next.count == chunk else { return 50 }
+        pass.advance(live: next)
+        self.releaseWhenIdle()
+        return work.buffer.count >= start + 2 * chunk ? 1 : 50
+    }
+}
+
+/// The answer of a language check that runs beside a decode.
+private final class CheckResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var found: Voice?
+
+    var voice: Voice? { self.lock.withLock { self.found } }
+    func finish(_ voice: Voice) { self.lock.withLock { self.found = voice } }
+    func rulesOut(_ voice: Voice) -> Bool { self.voice.map { $0 != voice } ?? false }
+}

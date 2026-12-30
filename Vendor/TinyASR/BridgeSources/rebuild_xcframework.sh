@@ -1,85 +1,87 @@
 #!/bin/bash
-# Rebuild Artifacts/TinyASR.xcframework from the pinned upstream tinyasr source.
-#
-# Requires: cargo (Rust stable; the crate uses edition 2024), xcodebuild,
-# and rustup targets aarch64-apple-darwin + x86_64-apple-darwin.
-# Network: clones dkaraush/tinyasr at PINNED_REVISION (the GitHub repository is
-# ~2 GB of model files, so this fetches only the pinned commit, without them).
-#
-# The resulting XCFramework is a universal (arm64 + x86_64) macOS static library
-# with the upstream C headers. Archives are stripped of local symbols: an
-# unstripped Rust release archive is ~8x larger, and stripping does not affect
-# the exported C ABI.
+# Rebuilds Artifacts/TinyASR.xcframework from the pinned upstream source. Needs Rust (https://rustup.rs) and Apple's
+# Command Line Tools, but not Xcode. Downloads about 1 MB of source, without upstream's 2 GB of model files.
 set -euo pipefail
 
-PINNED_REVISION="27a9038d667b49350b529dfcadb45c210f98be75"
-UPSTREAM_URL="https://github.com/dkaraush/tinyasr.git"
+revision=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+deployment=15.0
+target=aarch64-apple-darwin
 
-VENDOR_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-ARTIFACTS_DIR="${VENDOR_DIR}/Artifacts"
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR}"' EXIT
+vendor=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export PATH="$PATH:$HOME/.cargo/bin"
+command -v cargo >/dev/null || { echo "Rust is missing. Install it from https://rustup.rs" >&2; exit 1; }
 
-command -v cargo >/dev/null || { echo "error: cargo not found (install Rust via https://rustup.rs)"; exit 1; }
-command -v xcodebuild >/dev/null || { echo "error: xcodebuild not found"; exit 1; }
-rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+echo "Fetching tinyasr $revision"
+git init -q "$work/tinyasr"
+cd "$work/tinyasr"
+git remote add origin https://github.com/dkaraush/tinyasr.git
+git sparse-checkout set src include
+git fetch -q --filter=blob:none --depth 1 origin "$revision"
+git checkout -q FETCH_HEAD
 
-echo "==> Fetching tinyasr @ ${PINNED_REVISION} (source + headers only, no model files)"
-git init -q "${WORK_DIR}/tinyasr"
-git -C "${WORK_DIR}/tinyasr" remote add origin "${UPSTREAM_URL}"
-git -C "${WORK_DIR}/tinyasr" fetch -q --filter=blob:none --depth 1 origin "${PINNED_REVISION}"
-git -C "${WORK_DIR}/tinyasr" sparse-checkout init --cone
-git -C "${WORK_DIR}/tinyasr" sparse-checkout set src include
-git -C "${WORK_DIR}/tinyasr" checkout -q FETCH_HEAD
+echo "Building for $target, macOS $deployment and later"
+command -v rustup >/dev/null && rustup target add "$target" >/dev/null 2>&1
+# Without the remapping, panic messages would carry the paths of the Mac this runs on.
+MACOSX_DEPLOYMENT_TARGET=$deployment \
+RUSTFLAGS="--remap-path-prefix=$work=/build --remap-path-prefix=$HOME=/home" \
+  cargo build --quiet --release --features c-api --target "$target" --target-dir "$work/target"
 
-echo "==> Building libtinyasr (arm64 + x86_64, c-api)"
-for arch in aarch64-apple-darwin x86_64-apple-darwin; do
-    cargo build --quiet --release --features c-api --target "${arch}" \
-        --manifest-path "${WORK_DIR}/tinyasr/Cargo.toml" \
-        --target-dir "${WORK_DIR}/target"
+# A Rust library also exports Rust's own symbols, and those of a second Rust library would collide with them. Joined into
+# one object that shows only the C API, it is also eight times smaller.
+library=$work/target/$target/release/libtinyasr.a
+printf '_tinyasr_*\n_tinylid_*\n' > "$work/exports.txt"
+ld -r -arch arm64 -platform_version macos "$deployment" "$deployment" -exported_symbols_list "$work/exports.txt" \
+  -force_load "$library" -o "$work/tinyasr.o"
+strip -x "$work/tinyasr.o"
+
+# What `xcodebuild -create-xcframework` would write.
+framework=$work/TinyASR.xcframework
+mkdir -p "$framework/macos-arm64/Headers"
+libtool -static -o "$framework/macos-arm64/libtinyasr.a" "$work/tinyasr.o"
+cp include/tinyasr.h include/tinylid.h "$framework/macos-arm64/Headers/"
+cat > "$framework/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AvailableLibraries</key>
+	<array>
+		<dict>
+			<key>BinaryPath</key>
+			<string>libtinyasr.a</string>
+			<key>HeadersPath</key>
+			<string>Headers</string>
+			<key>LibraryIdentifier</key>
+			<string>macos-arm64</string>
+			<key>LibraryPath</key>
+			<string>libtinyasr.a</string>
+			<key>SupportedArchitectures</key>
+			<array>
+				<string>arm64</string>
+			</array>
+			<key>SupportedPlatform</key>
+			<string>macos</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key>
+	<string>XFWK</string>
+	<key>XCFrameworkFormatVersion</key>
+	<string>1.0</string>
+</dict>
+</plist>
+PLIST
+plutil -lint -s "$framework/Info.plist"
+for name in tinyasr_file_new tinylid_predict_parallel; do
+  nm -gU "$framework/macos-arm64/libtinyasr.a" 2>/dev/null | grep -q " _$name\$" || { echo "$name is missing from the library." >&2; exit 1; }
 done
+if strings "$framework/macos-arm64/libtinyasr.a" | grep -E '/Users/|/var/folders/'; then
+  echo "The library contains paths of this Mac." >&2
+  exit 1
+fi
 
-mkdir -p "${WORK_DIR}/universal" "${WORK_DIR}/headers"
-cp "${WORK_DIR}/tinyasr/include/tinyasr.h" "${WORK_DIR}/tinyasr/include/tinylid.h" "${WORK_DIR}/headers/"
-# No module.modulemap in the XCFramework headers: SwiftPM generates one for the
-# TinyASRBridge Clang target, and a checked-in map makes Xcode process the
-# XCFramework once per linking target (duplicate Products/include/module.modulemap).
-
-for pair in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x86_64"; do
-    triple="${pair%%:*}"
-    mach_arch="${pair##*:}"
-    cp "${WORK_DIR}/target/${triple}/release/libtinyasr.a" "${WORK_DIR}/${triple}.a"
-    strip -x "${WORK_DIR}/${triple}.a"
-    # Partial-link with only the tinyasr_*/tinylid_* C symbols exported. A raw Rust
-    # static archive also exports std symbols such as _rust_eh_personality, which
-    # collide with the ZeppelinEmbed Rust library already linked into the app
-    # ("duplicate symbol '_rust_eh_personality'"). Localizing everything except
-    # the C ABI keeps the archive self-contained and conflict-free.
-    nm -gU "${WORK_DIR}/${triple}.a" 2>/dev/null | awk '{print $NF}' \
-        | grep -E '^_(tinyasr|tinylid)_' | sort -u > "${WORK_DIR}/exported-${mach_arch}.txt"
-    grep -q "_tinyasr_load_file" "${WORK_DIR}/exported-${mach_arch}.txt" \
-        || { echo "error: tinyasr_load_file missing from ${triple} exports"; exit 1; }
-    ld -r -arch "${mach_arch}" -platform_version macos 15.0 15.0 \
-        -exported_symbols_list "${WORK_DIR}/exported-${mach_arch}.txt" \
-        -o "${WORK_DIR}/${triple}-merged.o" -force_load "${WORK_DIR}/${triple}.a"
-    rm "${WORK_DIR}/${triple}.a"
-    ar rcs "${WORK_DIR}/${triple}.a" "${WORK_DIR}/${triple}-merged.o"
-    strip -x "${WORK_DIR}/${triple}.a"
-    rm "${WORK_DIR}/${triple}-merged.o"
-done
-lipo -create "${WORK_DIR}/aarch64-apple-darwin.a" "${WORK_DIR}/x86_64-apple-darwin.a" \
-    -output "${WORK_DIR}/universal/libtinyasr.a"
-
-nm "${WORK_DIR}/universal/libtinyasr.a" > "${WORK_DIR}/symbols.txt" 2>/dev/null || true
-grep -q "tinyasr_load_file" "${WORK_DIR}/symbols.txt" \
-    || { echo "error: tinyasr_load_file missing from built library"; exit 1; }
-
-echo "==> Creating XCFramework"
-rm -rf "${ARTIFACTS_DIR}/TinyASR.xcframework"
-xcodebuild -create-xcframework \
-    -library "${WORK_DIR}/universal/libtinyasr.a" \
-    -headers "${WORK_DIR}/headers" \
-    -output "${ARTIFACTS_DIR}/TinyASR.xcframework"
-
-echo "==> Done: ${ARTIFACTS_DIR}/TinyASR.xcframework"
-du -sh "${ARTIFACTS_DIR}/TinyASR.xcframework"
+cp LICENSE "$vendor/Notices/TINYASR-LICENSE"
+rm -rf "$vendor/Artifacts/TinyASR.xcframework"
+mv "$framework" "$vendor/Artifacts/"
+echo "Done: $(du -h "$vendor/Artifacts/TinyASR.xcframework/macos-arm64/libtinyasr.a" | cut -f1) arm64"

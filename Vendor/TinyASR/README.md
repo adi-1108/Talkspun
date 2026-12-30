@@ -1,34 +1,31 @@
-# TinyASR vendor package
+# TinyASR, prebuilt
 
-Vendored macOS static library of [tinyasr](https://github.com/dkaraush/tinyasr) —
-the lightweight multilingual ASR library (INT4 Zipformer RNN-T models, Silero VAD,
-punctuation, word timestamps) that ships on-device in Telegram. It exposes a C API
-(`include/tinyasr.h`, `include/tinylid.h` upstream) consumed from Swift via the
-`TinyASRBridge` Clang target, which re-exports those headers over the
-`TinyASRBinary` XCFramework in `Artifacts/TinyASR.xcframework` (the same shape
-as `Vendor/WebRTCAudioProcessing`).
+[tinyasr](https://github.com/dkaraush/tinyasr) by Denis Karaush (Telegram) turns speech into text on the device, with small
+quantized models for 73 languages. Liltpad uses its C API as a static library for Apple silicon, in
+`Artifacts/TinyASR.xcframework`. The Swift package around it only makes the headers importable as `TinyASRBridge`.
 
-## Revision and rebuild
-
-`Artifacts/TinyASR.xcframework` is a universal (arm64 + x86_64) macOS slice built
-from upstream revision `27a9038d667b49350b529dfcadb45c210f98be75` with
-`cargo build --release --features c-api` per architecture, `strip -x`, `lipo`, and
-`xcodebuild -create-xcframework`. To rebuild after a Rust/Xcode upgrade or to bump
-the revision, update `PINNED_REVISION` in `BridgeSources/rebuild_xcframework.sh` and run:
+Built from commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84` (2026-12-29, library version 10), unchanged. To build it yourself,
+or after changing the commit in the script:
 
 ```bash
 bash BridgeSources/rebuild_xcframework.sh
 ```
 
-Requires a Rust toolchain with the `aarch64-apple-darwin` and `x86_64-apple-darwin`
-targets. Only the library and headers are vendored — ASR model files are **not** in
-this repository. FluidVoice downloads language packs at runtime from
-[Hugging Face `TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR),
-the same hosting the Whisper GGUF downloads already use.
+That needs [Rust](https://rustup.rs) and Apple's Command Line Tools, but not Xcode, and takes under a minute.
 
-## Licensing
+Two things to know before moving to another commit:
 
-- tinyasr (library and model files) is GPL-3.0-or-later; see `Notices/TINYASR-LICENSE`.
-  FluidVoice is GPLv3, so the orders compose.
-- Upstream models were trained primarily on YODAS v3 (CC BY 3.0) — see the upstream
-  README for per-source attribution. Voice activity detection uses Silero VAD (MIT).
+- A recognition takes exactly one language since version 10. `LanguageCheck.swift` chooses it.
+- The model files are not here. The app downloads them; their commit and checksums are in `PackCatalog.swift`.
+
+## Licences
+
+| What | Licence |
+|---|---|
+| tinyasr, the library and its model files | Apache 2.0, see `Notices/TINYASR-LICENSE`. Up to 2026-12-28 it was GPL-3.0. |
+| [Silero VAD](https://github.com/snakers4/silero-vad), the model that finds the pauses | MIT, see `Notices/SILERO-VAD-LICENSE` |
+| [Rust's standard library](https://github.com/rust-lang/rust), inside the static library | MIT or Apache 2.0 |
+
+The speech models were trained mainly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) by ESPnet, a collection of
+Creative Commons videos, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Its page lists the sources. The Uzbek model
+was trained together with [kotib.ai](https://kotib.ai/).
