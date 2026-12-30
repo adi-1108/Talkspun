@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+build/
+*.app
+*.dSYM
+DerivedData/
+xcuserdata/
+__pycache__/
+*.pyc
+bench/data/
+bench/runs/
+.claude/
