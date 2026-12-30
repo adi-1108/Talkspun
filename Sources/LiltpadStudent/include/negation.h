@@ -1,5 +1,5 @@
-#ifndef FV_NEGATION_H
-#define FV_NEGATION_H
+#ifndef LILTPAD_STUDENT_NEGATION_H
+#define LILTPAD_STUDENT_NEGATION_H
 
 #include <stddef.h>
 
@@ -10,7 +10,7 @@ extern "C" {
 /// Compares the negatives in two UTF-8 texts.
 /// 1: every negative in the input is still in the output. 0: at least one was lost.
 /// -1: the text holds characters this scanner leaves to the Unicode-aware Swift check.
-int fv_negation_kept(const char *input, size_t input_len, const char *output, size_t output_len);
+int student_negation_kept(const char *input, size_t input_len, const char *output, size_t output_len);
 
 #ifdef __cplusplus
 }

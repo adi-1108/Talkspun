@@ -1,20 +1,20 @@
-// Native dictation cleanup as a C library. See engine.cpp.
-#ifndef FV_STUDENT_ENGINE_H
-#define FV_STUDENT_ENGINE_H
+// The dictation cleanup model as a C library. See engine.cpp.
+#ifndef LILTPAD_STUDENT_ENGINE_H
+#define LILTPAD_STUDENT_ENGINE_H
 #include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef struct fv_student fv_student;
+typedef struct student student;
 // NULL on failure (missing or damaged weights). Never throws, never exits.
-fv_student *fv_student_open(const char *weights_path);
-// Cleans one utterance (UTF-8, may contain any bytes, not NUL-terminated).
+student *student_open(const char *weights_path);
+// Cleans one dictated text (UTF-8, may contain any bytes, not NUL-terminated).
 // Returns a pointer to the result and sets *out_len, or NULL on failure. The pointer belongs
 // to the student and stays valid until the next call with the same student. Not thread-safe per object.
-// Text containing \r or \n, or longer than 65536 bytes, is returned unchanged, like the framed worker does.
-const char *fv_student_clean(fv_student *s, const char *text, size_t len, size_t *out_len);
-void fv_student_close(fv_student *s);
+// Text containing \r or \n, longer than 65536 bytes or longer than 512 words and marks is returned unchanged.
+const char *student_clean(student *s, const char *text, size_t len, size_t *out_len);
+void student_close(student *s);
 #ifdef __cplusplus
 }
 #endif

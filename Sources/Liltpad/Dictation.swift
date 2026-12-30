@@ -144,7 +144,8 @@ final class Dictation {
         let text = self.parts.finisher.finish(heard.text, destination: destination,
                                               vocabulary: self.model.vocabulary, preferences: self.model.preferences)
         guard run == self.run else { return }
-        guard text.contains(where: { !$0.isWhitespace }) else {
+        // "Literal new line" on its own is a real answer, although nothing in it can be seen.
+        guard heard.text.contains(where: { !$0.isWhitespace }), !text.isEmpty else {
             self.model.phase = .idle
             self.model.notice = "No words heard"
             return

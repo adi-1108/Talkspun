@@ -1,7 +1,9 @@
 #define ACCELERATE_NEW_LAPACK
-// Native FVST1 student, second decoder, as a C library.
+// The cleanup model: a small network that proposes edits and a decoder with
+// rules that decides which of them are safe. In: one dictated text. Out: the
+// same text without fillers, repeats and corrected mistakes.
 //
-// The network still chooses case, numerals, terminal punctuation and whether a
+// The network chooses case, numerals, terminal punctuation and whether a
 // spoken repair is real. The decoder limits where those choices can apply:
 //   * a word is deleted only as a filler, a stutter, or part of one contiguous
 //     repair span that has a cue and a parallel left and right side;
@@ -19,8 +21,9 @@
 //     closer than nearTie is made again with the reference arithmetic, so the
 //     text does not depend on the shortcut.
 //
-// engine_test/reference.cpp is the plain implementation. Every output must
-// match it byte for byte: see check.py, fuzz.cpp and api.cpp there.
+// The outputs in Tests/LiltpadCoreTests/Fixtures were checked against a plain
+// implementation without any of these shortcuts. They must stay the same byte
+// for byte after a change that is only about speed.
 #include "engine.h"
 #include <Accelerate/Accelerate.h>
 #include <algorithm>
@@ -42,25 +45,9 @@
 #endif
 using namespace std;
 
-// Used by the plain mode of run.cpp only. Same as fv_student_clean, but \r is
-// a space and there is no length limit.
-const char *fv_student_clean_line(fv_student *s, const char *text, size_t len,
-                                  size_t *out_len);
-
 namespace {
-// Development-only builds expose the priors for validation searches.
-#ifdef CALIBRATE
-double prior(const char *key, double fallback) {
-  const char *value = getenv(key);
-  return value ? strtod(value, nullptr) : fallback;
-}
-const double neuralLimit = 8, typedPrior = prior("FV_TYPED", 4),
-             strongPrior = prior("FV_STRONG", 3),
-             phrasePrior = prior("FV_PHRASE", 1);
-#else
 constexpr double neuralLimit = 8, typedPrior = 5, strongPrior = 3,
                  phrasePrior = 6;
-#endif
 constexpr int maxPhrase = 4, maxRetrace = 5, maxTokens = 512;
 constexpr size_t maxText = 65536;
 // The fast and the reference logits differed by at most 1.1e-5 in 6,000,000
@@ -500,7 +487,7 @@ void addPositive(float *y, const float *columns, const float *x) {
 }
 } // namespace
 
-struct fv_student {
+struct student {
   // Weights. params keeps the file layout for the reference arithmetic. The
   // other arrays hold the same numbers by column.
   vector<float> params;
@@ -555,7 +542,7 @@ struct fv_student {
   bool buildTable(const vector<Entry> &words);
   struct Reader;
   bool copyInput(const char *text, size_t len);
-  char *run(const char *text, size_t len, bool framed, size_t *outLen);
+  char *run(const char *text, size_t len, size_t *outLen);
 
   bool scan(size_t len);
   void describeLong(Token &w) const;
@@ -586,13 +573,11 @@ struct fv_student {
   char *decode(State &state, int &live, int &final, bool &command);
 };
 
-namespace {
 // ---- Reading ---------------------------------------------------------------
 
 // Fills low, cls and the word edges from raw, which ends in 64 or more spaces.
 // Returns false when there are more words than maxTokens.
-} // namespace
-bool fv_student::scan(size_t len) {
+bool student::scan(size_t len) {
   const char *in = raw;
   char *lower = low;
   uint8_t *kinds = cls;
@@ -685,7 +670,7 @@ bool address(const char *s, size_t size) {
 } // namespace
 // Everything split() needs, in one local that the compiler can keep in
 // registers.
-struct fv_student::Reader {
+struct student::Reader {
   const char *raw, *low;
   const uint8_t *cls;
   const Entry *table, *unknown;
@@ -694,7 +679,7 @@ struct fv_student::Reader {
   uint32_t mask;
   int shiftBits;
 
-  explicit Reader(const fv_student &s)
+  explicit Reader(const student &s)
       : raw(s.raw), low(s.low), cls(s.cls), table(s.table.data()),
         unknown(&s.unknown), shift(s.shift.data()), multiplier(s.multiplier),
         mask(s.tableMask), shiftBits(s.shiftBits) {}
@@ -750,7 +735,7 @@ struct fv_student::Reader {
   }
 };
 // The rest of describe for a word that does not fit into a Key.
-__attribute__((noinline)) void fv_student::describeLong(Token &w) const {
+__attribute__((noinline)) void student::describeLong(Token &w) const {
   for (size_t j = 16; j < w.size; ++j)
     w.hash = w.hash * 31 + uint8_t(w.lo[j]);
   if (!longWords.empty())
@@ -758,7 +743,7 @@ __attribute__((noinline)) void fv_student::describeLong(Token &w) const {
       w.id = it->second;
 }
 // a.m, e.g, U.S and common titles, without their last full stop.
-bool fv_student::abbreviation(const Token &w) const {
+bool student::abbreviation(const Token &w) const {
   if (w.in(Courtesy))
     return true;
   if (w.size < 3 || w.size % 2 == 0)
@@ -772,7 +757,7 @@ bool fv_student::abbreviation(const Token &w) const {
 // Only punctuation at the end of a space-delimited chunk is separate, so
 // 2.5, example.com, .env and draft_7.mov each stay in one token.
 // Returns false when there are more than maxTokens tokens.
-bool fv_student::split() {
+bool student::split() {
   const Reader read(*this);
   const uint32_t *edge = edges.data(), *const last = edge + edgeCount;
   Token *const first = t, *w = t, *const full = t + maxTokens;
@@ -847,7 +832,7 @@ bool fv_student::split() {
 
 // Remove hesitation sounds and repeated words that English does not double.
 // Works in place: the output never gets ahead of the input.
-void fv_student::removeDisfluencies() {
+void student::removeDisfluencies() {
   if (!messy)
     return;
   int m = 0;
@@ -910,7 +895,7 @@ void fv_student::removeDisfluencies() {
   n = m;
 }
 // Merge a cardinal tens word and its unit before building the feature window.
-void fv_student::joinTens() {
+void student::joinTens() {
   for (int j = 1; j < n; ++j) {
     if (t[j].num < 1 || t[j].num > 9 || !t[j - 1].tens)
       continue;
@@ -932,7 +917,7 @@ void fv_student::joinTens() {
 }
 
 // Returns the end of the longest cue starting at c, or c if there is none.
-int fv_student::findCue(int c, bool &strong, Word &name) const {
+int student::findCue(int c, bool &strong, Word &name) const {
   if (c >= n || !t[c].in(CueStart))
     return c;
   // Only "no" and "sorry" are cues by themselves. Most tokens stop here.
@@ -959,7 +944,7 @@ int fv_student::findCue(int c, bool &strong, Word &name) const {
   return c;
 }
 // Negation, apology and ordinary uses of a weak cue word.
-bool fv_student::ordinaryUse(int l, int r, Word cue) const {
+bool student::ordinaryUse(int l, int r, Word cue) const {
   const Token &before = t[l], &after = t[r];
   // "Give Ana no English books" negates an object. A capitalized
   // adjective is not sufficient evidence that the recipient changed.
@@ -984,7 +969,7 @@ bool fv_student::ordinaryUse(int l, int r, Word cue) const {
   return false;
 }
 // First token of the text being replaced, or -1 when the sides do not match.
-int fv_student::repairStart(int l, int r, bool &typed) const {
+int student::repairStart(int l, int r, bool &typed) const {
   typed = true;
   auto name = [&](int j) {
     return t[j].has(Title) && !t[j].has(Drop | Numeric) && !t[j].in(Function);
@@ -1057,7 +1042,7 @@ int fv_student::repairStart(int l, int r, bool &typed) const {
 
 // "to Rome no Berlin", "Remind Asha no Zain about": two names of equal length
 // fill one slot. Verbs that take a negated object are left to the network.
-bool fv_student::nameRestart(int s, int l, int r) const {
+bool student::nameRestart(int s, int l, int r) const {
   const int next = r + l - s + 1;
   auto name = [&](int j) {
     return (t[j].flags & (Title | Numeric | Tech)) == Title &&
@@ -1080,7 +1065,7 @@ bool fv_student::nameRestart(int s, int l, int r) const {
 }
 
 // 1 question, 0 statement, -1 when the network should decide.
-int fv_student::question(int from, int to) const {
+int student::question(int from, int to) const {
   int v[3], words = 0; // only the first three words matter
   for (int j = from; j < to && words < 3; ++j)
     if (!t[j].has(Drop | Punct))
@@ -1140,7 +1125,7 @@ int fv_student::question(int from, int to) const {
 }
 // True when inverted word order alone proves a question. This is stricter than
 // question() because it overrides a full stop that is already in the input.
-bool fv_student::certainQuestion(int from, int to) const {
+bool student::certainQuestion(int from, int to) const {
   int v[3], words = 0;
   for (int j = from; j < to && words < 3; ++j)
     if (!t[j].has(Drop | Punct))
@@ -1156,7 +1141,7 @@ bool fv_student::certainQuestion(int from, int to) const {
                                    (c.has(Title) && !c.in(Function)));
 }
 // Add boundaries only where the wording gives clear evidence for them.
-void fv_student::addBoundaries() {
+void student::addBoundaries() {
   auto previous = [&](int j) {
     do
       --j;
@@ -1246,8 +1231,8 @@ void fv_student::addBoundaries() {
 
 // ---- Network ---------------------------------------------------------------
 
-// Same input keys as train.py.
-int fv_student::key(int j) const {
+// Same input keys as in training.
+int student::key(int j) const {
   const Token &w = t[j];
   if (j == 0)
     return w.in(KeyQuestion) ? canID : w.id;
@@ -1256,14 +1241,14 @@ int fv_student::key(int j) const {
   return w.has(Title) && w.word != wI ? mondayID : w.id;
 }
 // Where the cache keeps what word id adds to the first layer from one slot.
-uint32_t fv_student::rowTag(int slot, int id) {
+uint32_t student::rowTag(int slot, int id) {
   return uint32_t(id) * slots + uint32_t(slot) + 1;
 }
-uint32_t fv_student::rowPlace(uint32_t tag) {
+uint32_t student::rowPlace(uint32_t tag) {
   static_assert(cacheRows == 1u << (32 - 22));
   return (tag * 0x9E3779B1u) >> 22;
 }
-void fv_student::fillRow(int slot, int id) {
+void student::fillRow(int slot, int id) {
   const uint32_t tag = rowTag(slot, id), at = rowPlace(tag);
   float *out = cache.get() + at * hidden;
   const float *columns = first.data() + slot * embedding * hidden;
@@ -1273,7 +1258,7 @@ void fv_student::fillRow(int slot, int id) {
   addScaled(out + block, columns + block, hidden, scale, embedding);
   cacheTag[at] = tag;
 }
-void fv_student::scoreFast(int i, const State &state, float *logits) {
+void student::scoreFast(int i, const State &state, float *logits) {
   const float *rows[slots + 18 + 2];
   int count = 0;
   alignas(16) float h[hidden], g[middle];
@@ -1338,7 +1323,7 @@ const float *layer(const float *p, const float *x, int n, float *out, int m,
 }
 } // namespace
 // The reference arithmetic. Settles near ties.
-void fv_student::scoreExact(int i, const State &state, float *logits) const {
+void student::scoreExact(int i, const State &state, float *logits) const {
   float input[inputs], h[hidden], g[middle];
   float *x = input;
   auto embed = [&](int j) {
@@ -1364,7 +1349,7 @@ void fv_student::scoreExact(int i, const State &state, float *logits) const {
 }
 // Scores for position i. They depend only on i and state, so the last ones for
 // each position are kept: decoding asks again for what a repair has scored.
-const float *fv_student::score(int i, const State &state, bool exact) {
+const float *student::score(int i, const State &state, bool exact) {
   Scores &m = memo[size_t(i)];
   if (m.call != call || m.last != state.last || m.prev[0] != state.prev[0] ||
       m.prev[1] != state.prev[1] || (exact && !m.exact)) {
@@ -1380,7 +1365,7 @@ const float *fv_student::score(int i, const State &state, bool exact) {
   }
   return m.logits;
 }
-bool fv_student::numeralAllowed(int j) const {
+bool student::numeralAllowed(int j) const {
   if (t[j].num != 1)
     return t[j].num >= 0;
   // "one" is often a pronoun: no one, the one, one of them.
@@ -1392,7 +1377,7 @@ bool fv_student::numeralAllowed(int j) const {
 }
 // Action for token i: 0 copy, 1 drop, 2 capitalize, 3 lowercase, 4 numeral.
 // The network runs only when its scores can change the action.
-int fv_student::choose(int i, const State &state, bool exact) {
+int student::choose(int i, const State &state, bool exact) {
   const Token &w = t[i];
   if (w.has(Drop))
     return 1;
@@ -1421,7 +1406,7 @@ int fv_student::choose(int i, const State &state, bool exact) {
 }
 // Log probability of the current keep or drop choices in [from, to). Every
 // step can only lower it, so it stops once it is below stopBelow.
-double fv_student::walk(int from, int to, State state, double stopBelow,
+double student::walk(int from, int to, State state, double stopBelow,
                         bool exact) {
   double total = 0;
   for (int i = from; i < to && total >= stopBelow; ++i) {
@@ -1437,7 +1422,7 @@ double fv_student::walk(int from, int to, State state, double stopBelow,
   return total;
 }
 // Whether removing [s, r) scores more than need above keeping it.
-bool fv_student::acceptSpan(int s, int r, int stop, const State &state,
+bool student::acceptSpan(int s, int r, int stop, const State &state,
                             double need) {
   bool dropped[maxTokens];
   for (int j = s; j < r; ++j)
@@ -1480,7 +1465,7 @@ bool fv_student::acceptSpan(int s, int r, int stop, const State &state,
 }
 // Structure proposes one complete span. The network scores keeping it
 // against removing it, using the context the model was trained on.
-void fv_student::repair() {
+void student::repair() {
   State shared; // decoder state after the first ready tokens
   int ready = 0;
   for (int c = 1; c < n; ++c) {
@@ -1587,7 +1572,7 @@ void fv_student::repair() {
 // Writes the edited text to out and leaves state at the end of the input.
 // Returns the end of the text, or null if it would not fit. The text starts
 // with a space unless its first token was attached to a word that is gone.
-char *fv_student::decode(State &state, int &live, int &final, bool &command) {
+char *student::decode(State &state, int &live, int &final, bool &command) {
   char *const begin = out, *const limit = out + room + 2 * maxTokens;
   char *o = out;
   const Token *const all = t;
@@ -1656,7 +1641,7 @@ char *fv_student::decode(State &state, int &live, int &final, bool &command) {
 }
 // Puts the text in raw, followed by spaces, with room in the other buffers.
 // The text may be our own previous result.
-bool fv_student::copyInput(const char *text, size_t len) {
+bool student::copyInput(const char *text, size_t len) {
   constexpr size_t front = 16, tail = 128;
   if (len + tail > room) {
     const size_t want = max<size_t>(len + tail, max<size_t>(4096, room * 2));
@@ -1681,17 +1666,16 @@ bool fv_student::copyInput(const char *text, size_t len) {
   return true;
 }
 // Every result has room for one more byte.
-char *fv_student::run(const char *text, size_t len, bool framed,
-                      size_t *outLen) {
+char *student::run(const char *text, size_t len, size_t *outLen) {
   *outLen = len;
-  if ((framed && len > maxText) || len > UINT32_MAX / 8) {
+  if (len > maxText) {
     string copy(text, len); // text may point into big
     big = std::move(copy);
     return big.data();
   }
   if (!copyInput(text, len))
     return nullptr;
-  if (!scan(len) || (framed && newline) || edgeCount == 0 || !split())
+  if (!scan(len) || newline || edgeCount == 0 || !split())
     return raw;
   if (++call == 0) { // four billion calls: forget the old scores
     fill(memo.begin(), memo.end(), Scores());
@@ -1744,7 +1728,7 @@ char *fv_student::run(const char *text, size_t len, bool framed,
 // ---- Loading ---------------------------------------------------------------
 
 // Finds a multiplier and shifts that give every word its own entry.
-bool fv_student::buildTable(const vector<Entry> &words) {
+bool student::buildTable(const vector<Entry> &words) {
   unknown.id = unknownID;
   unknown.num = -1;
   size_t entries = bit_ceil(max<size_t>(words.size() * 3 / 2, 64));
@@ -1797,7 +1781,7 @@ bool fv_student::buildTable(const vector<Entry> &words) {
   }
   return false;
 }
-bool fv_student::load(const char *path) {
+bool student::load(const char *path) {
   unique_ptr<FILE, int (*)(FILE *)> file(fopen(path, "rb"), fclose);
   if (!file)
     return false;
@@ -1932,22 +1916,22 @@ bool fv_student::load(const char *path) {
 
 // ---- C interface -----------------------------------------------------------
 
-fv_student *fv_student_open(const char *path) {
+student *student_open(const char *path) {
   if (!path)
     return nullptr;
   try {
-    auto s = make_unique<fv_student>();
+    auto s = make_unique<student>();
     return s->load(path) ? s.release() : nullptr;
   } catch (...) {
     return nullptr;
   }
 }
-static const char *clean(fv_student *s, const char *text, size_t len,
-                         size_t *out_len, bool framed) {
+const char *student_clean(student *s, const char *text, size_t len,
+                          size_t *out_len) {
   if (!s || !out_len || (!text && len))
     return nullptr;
   try {
-    char *result = s->run(text, len, framed, out_len);
+    char *result = s->run(text, len, out_len);
     if (result)
       result[*out_len] = 0; // in case a caller treats it as a C string
     return result;
@@ -1955,12 +1939,4 @@ static const char *clean(fv_student *s, const char *text, size_t len,
     return nullptr;
   }
 }
-const char *fv_student_clean(fv_student *s, const char *text, size_t len,
-                             size_t *out_len) {
-  return clean(s, text, len, out_len, true);
-}
-const char *fv_student_clean_line(fv_student *s, const char *text, size_t len,
-                                  size_t *out_len) {
-  return clean(s, text, len, out_len, false);
-}
-void fv_student_close(fv_student *s) { delete s; }
+void student_close(student *s) { delete s; }

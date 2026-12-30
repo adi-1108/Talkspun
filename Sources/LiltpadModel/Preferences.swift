@@ -13,7 +13,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var packs = ["en-ru-uk"]
     /// Fix fillers, repeats, self-corrections and punctuation with the local cleanup model.
     public var cleanup = true
-    /// Write "new line", "comma" or "fire emoji" as the symbol.
+    /// Write "literal comma", "literal new line" or "fire emoji" as the symbol.
     public var spokenSymbols = true
     public var sounds = true
     public var overlay = OverlayPlace.bottom

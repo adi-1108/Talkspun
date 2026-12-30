@@ -98,10 +98,10 @@ struct SettingsView: View {
 
     private var writing: some View {
         self.group("Writing") {
-            Row("Clean up what I say", "Leaves out “um” and repeats, follows your corrections and sets the punctuation.") {
+            Row("Clean up what I say", "Leaves out “um”, “you know” and repeats, and follows your corrections. English only.") {
                 Toggle("Clean up what I say", isOn: self.$model.preferences.cleanup)
             }
-            Row("Write symbols I name", "“New line”, “comma” or “fire emoji” become the real thing.") {
+            Row("Write symbols I name", "Say “literal comma”, “literal new line” or “fire emoji” to get the real thing.") {
                 Toggle("Write symbols I name", isOn: self.$model.preferences.spokenSymbols)
             }
         }

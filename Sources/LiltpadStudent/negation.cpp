@@ -1,7 +1,7 @@
-// The byte version of QwenBlood.preservesNegation. A wrong 1 can drop a "not"
-// from the user's text, so it answers only for ASCII and a few punctuation marks
-// and must match unicodePreservesNegation in QwenBlood.swift exactly.
-// Check both after any change: tools/QwenBlood/student/v2/route_test/run.sh
+// The byte version of the check in LiltpadCore/Text/Negation.swift. A wrong 1
+// can drop a "not" from the user's text, so it answers only for ASCII and a few
+// punctuation marks, and there it must give the same answer as the Swift code.
+// The student tests compare the two.
 #include "negation.h"
 #include <array>
 #include <cstdint>
@@ -202,8 +202,8 @@ struct Negatives {
 };
 } // namespace
 
-int fv_negation_kept(const char *input, size_t input_len, const char *output,
-                     size_t output_len) {
+int student_negation_kept(const char *input, size_t input_len,
+                          const char *output, size_t output_len) {
   if (input_len == output_len && !memcmp(input, output, input_len))
     return 1;
   Negatives before;
