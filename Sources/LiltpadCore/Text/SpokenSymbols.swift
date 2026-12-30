@@ -23,6 +23,7 @@ enum SpokenSymbols {
         let spacing: Spacing
         var isSpace: Bool { self.text.allSatisfy(\.isWhitespace) }
         var startsLine: Bool { self.text.first == "\n" }
+        var isEndMark: Bool { [",", ".", "?", "!", ":", ";", "..."].contains(self.text) }
     }
 
     private enum Part {
@@ -148,10 +149,16 @@ enum SpokenSymbols {
     private static func withoutHeardPunctuation(_ parts: [Part]) -> [Part] {
         var parts = parts
         for index in parts.indices {
-            guard case let .symbol(symbol) = parts[index], symbol.isSpace else { continue }
+            guard case let .symbol(symbol) = parts[index] else { continue }
+            // It also writes a comma for the pause before a spoken mark: "to buy, literal colon, twine".
+            if symbol.isEndMark {
+                if index > 0, case let .text(before) = parts[index - 1], before.trimmingEnd(\.isBlank) == "," { parts[index - 1] = .text("") }
+                if index + 1 < parts.count, case let .text(after) = parts[index + 1], after.trimmingEnd(\.isBlank) == "," { parts[index + 1] = .text(" ") }
+            }
+            guard symbol.isSpace else { continue }
             if index > 0, case let .text(before) = parts[index - 1] {
                 let trimmed = before.trimmingEnd(\.isBlank)
-                if trimmed.hasSuffix("."), !trimmed.hasSuffix("..") { parts[index - 1] = .text(String(trimmed.dropLast())) }
+                if trimmed.hasSuffix("."), !trimmed.hasSuffix(".."), !self.isParagraph(parts[..<(index - 1)]) { parts[index - 1] = .text(String(trimmed.dropLast())) }
             }
             if index + 1 < parts.count, case let .text(after) = parts[index + 1] {
                 let trimmed = after.drop(while: \.isBlank), rest = trimmed.dropFirst()
@@ -161,6 +168,21 @@ enum SpokenSymbols {
             }
         }
         return parts
+    }
+
+    /// Full sentences keep their period before a line break, a greeting or a list item does not get one.
+    private static func isParagraph(_ parts: ArraySlice<Part>) -> Bool {
+        var words = 0
+        for part in parts.reversed() {
+            guard case let .text(text) = part else {
+                if case let .symbol(symbol) = part, symbol.startsLine { return false }
+                continue
+            }
+            if text.contains(where: ".?!".contains) { return true }
+            words += text.first?.isLetter == true ? 1 : 0
+            if words > 8 { return true }
+        }
+        return false
     }
 
     private static func render(_ parts: [Part]) -> String {

@@ -32,7 +32,7 @@ enum Demo {
     static let hero = TranscriptRecord(
         date: now.addingTimeInterval(-40),
         text: "The tomatoes can go outside on Thursday, and bring the basil in before it rains.",
-        heard: "um the tomatoes can go outside on wednesday no thursday and and bring the basil in before it rains",
+        heard: "The tomatoes can go outside on Wednesday, no, Thursday, and and bring the basil in before it rains.",
         place: "Messages", language: "en", audioSeconds: 7, latencyMilliseconds: 238)
 
     static let draft = "Let’s plant the beans along the south wall this year, and leave the corner"
@@ -42,7 +42,7 @@ enum Demo {
 
     static let typingProblem = "\(Brand.name) may only work in some apps, so macOS holds back its shortcut. In System Settings, under Privacy & Security > System & App Protection Override, change \(Brand.name) from \"Choose Apps\" to \"Override System Protections\"."
 
-    static let longHeard = "um i walked the whole garden this morning and made a list the gate needs a new hinge the the third bed is still too wet to dig and somebody left the hose running behind the shed if the weather holds we could paint the bench on sunday no saturday i would also like to try the tall sunflowers along the fence so the neighbours can see them from the kitchen uh the seeds are in the blue tin on the top shelf next to the twine for the summer lunch we need about twenty sorry thirty chairs the school offered to lend us twelve and there are ten in the cellar which leaves eight to find i can i can ask at the library please write down anything i forgot and let's go through it together on thursday evening"
+    static let longHeard = "I walked the whole garden this morning and made a list. The gate needs a new hinge, the the third bed is still too wet to dig, and somebody left the hose running behind the shed. Literal new paragraph. If the weather holds, you know, we could paint the bench on Sunday, no, Saturday. I would also like to try the tall sunflowers along the fence, so the neighbours can see them from the kitchen. The seeds are in the blue tin on the top shelf, next to the twine. Literal new paragraph. For the summer lunch we need about twenty, sorry, thirty chairs. The school offered to lend us twelve, and there are ten in the cellar, which leaves eight to find. I can ask at the library. Please write down anything I forgot, and let’s go through it together on Thursday evening."
 
     static let german = TranscriptRecord(
         date: now.addingTimeInterval(-40),
@@ -54,21 +54,21 @@ enum Demo {
     static let transcripts: [TranscriptRecord] = {
         let lines: [(hoursAgo: Double, text: String, heard: String, place: String, seconds: Double, ms: Double)] = [
             (0.6, "Can we move lunch to half past one? I want to finish the drawings first.",
-             "can we move lunch to one no half past one i want to finish the drawings first", "Messages", 5, 214),
+             "Can we move lunch to half past one, you know? I want to finish the drawings first.", "Messages", 5, 214),
             (1.4, "Things to buy: twine, two bags of compost, a new hinge for the gate.",
-             "uh things to buy colon twine two bags of compost a new hinge for the the gate", "Notes", 8, 251),
+             "Things to buy, literal colon twine, two bags of compost, a new hinge for the the gate.", "Notes", 8, 251),
             (7.9, "Thank you for the photos. The one with the wheelbarrow made everybody laugh, and we would love to print it for the kitchen wall.",
-             "thank you for the photos um the one with the wheelbarrow made everybody laugh and we would love to print it for the kitchen wall", "Mail", 11, 297),
+             "Thank you for the photos. The one with the wheelbarrow made everybody laugh, you know, and we would love to print it for the kitchen wall.", "Mail", 11, 297),
             (25, "The bus leaves at 8:40, so let’s meet at the bakery ten minutes before.",
-             "the bus leaves at eight thirty sorry eight forty so let's meet at the bakery ten minutes before", "Messages", 6, 226),
+             "The bus leaves at 8:30, sorry, 8:40, so let’s meet at the bakery ten minutes before.", "Messages", 6, 226),
             (26.5, "Rename the folder to spring plans and delete the empty one.",
-             "rename the folder to spring plans and delete the empty one", "Notes", 4, 189),
+             "Rename the folder to spring plans and delete the empty one.", "Notes", 4, 189),
             (28, "The story opens with a lighthouse keeper who collects weather reports from places that do not exist.",
-             "so the story opens with a a lighthouse keeper who collects weather reports from places that do not exist", "Pages", 9, 262),
-            (50, "Remind me to water the lemon tree every second morning while they are away.",
-             "remind me to water the lemon tree every morning no every second morning while they are away", "Reminders", 6, 208),
-            (52, "I like the second version better. The colours are calmer and the title finally has room to breathe.",
-             "i like the first uh the second version better the colours are calmer and the title finally has room to breathe", "Mail", 8, 243),
+             "The story opens with, you know, a lighthouse keeper who collects weather reports from places that do not exist.", "Pages", 9, 262),
+            (50, "Remind me on Tuesday to water the lemon tree while they are away.",
+             "Remind me on Monday, no, Tuesday to water the lemon tree while they are away.", "Reminders", 6, 208),
+            (52, "I like the second version better. The colours are calmer, and the title finally has room to breathe.",
+             "I like the first, I mean, the second version better. The colours are calmer, and the title finally has room to breathe.", "Mail", 8, 243),
         ]
         return lines.map {
             TranscriptRecord(date: now.addingTimeInterval(-$0.hoursAgo * 3600), text: $0.text, heard: $0.heard, place: $0.place,

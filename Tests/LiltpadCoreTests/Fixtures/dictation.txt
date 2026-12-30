@@ -473,10 +473,15 @@ First literal period literal new line Second => First.\nSecond
 First literal new line, Second => First\nSecond
 First literal new line literal comma Second => First\n, Second
 one literal tab, two => one\t, two
+Things to buy, literal colon twine, and rope => Things to buy: twine, and rope
+Things to buy, literal colon, twine, and rope => Things to buy: twine, and rope
+Are you coming, literal question mark => Are you coming?
 
 ## Symbols together with cleanup
 um send it to Maya literal comma then to Dev => Send it to Maya, then to Dev.
 Dear Maya literal new line thanks for the um notes => Dear Maya\nthanks for the notes
+The gate needs a new hinge, and the the bed is wet. Literal new paragraph. We could paint it on Sunday, no, Saturday. => The gate needs a new hinge, and the bed is wet.\n\nWe could paint it on Saturday.
+Bread. Literal new line. Milk. Literal new line. Two eggs. => Bread\nMilk\nTwo eggs.
 Great job fire emoji => Great job 🔥.
 um great job literal fire emoji => Great job fire emoji.
 He said literal quote yes literal quote => He said "yes".

@@ -23,6 +23,18 @@ final class CleanupModel: @unchecked Sendable {
     func warmUp() -> Bool { self.lock.withLock { self.open() != nil } }
 
     func clean(_ text: String) -> String {
+        guard text.contains("\n"), !text.contains("`") else { return self.cleanLine(text) }
+        // The engine takes one line at a time.
+        return text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { Self.isProse($0) ? self.cleanLine(String($0)) : String($0) }.joined(separator: "\n")
+    }
+
+    /// Short lines are greetings, headings or list items. They would get a period that nobody wants.
+    private static func isProse(_ line: Substring) -> Bool {
+        line.last.map(".?!".contains) ?? false || line.split(separator: " ").count > 8
+    }
+
+    private func cleanLine(_ text: String) -> String {
         let result = self.cleanPiece(text)
         guard result == text, text.utf8.count > Self.safeWords * 2 else { return result }
         let pieces = Self.pieces(of: text)
