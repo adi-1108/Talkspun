@@ -46,7 +46,7 @@ let package = Package(
         ),
         .executableTarget(name: "LiltpadCLI", dependencies: ["LiltpadCore", "LiltpadModel"], swiftSettings: core),
         .testTarget(name: "LiltpadTests", dependencies: ["Liltpad", "LiltpadUI", "LiltpadModel"], swiftSettings: main),
-        .testTarget(name: "LiltpadCoreTests", dependencies: ["LiltpadCore", "LiltpadModel"], swiftSettings: core),
+        .testTarget(name: "LiltpadCoreTests", dependencies: ["LiltpadCore", "LiltpadModel"], exclude: ["Fixtures"], swiftSettings: core),
     ],
     cxxLanguageStandard: .cxx20
 )

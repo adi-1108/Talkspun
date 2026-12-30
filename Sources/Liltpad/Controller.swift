@@ -276,8 +276,8 @@ final class Controller {
         do {
             let began = ContinuousClock.now
             let samples = try await AudioFile.samples(of: url)
-            let heard = try await self.speech.transcribe(samples) { done in
-                Task { @MainActor [weak self] in
+            let heard = try await self.speech.transcribe(samples) { [weak self] done in
+                Task { @MainActor in
                     guard case let .working(shown) = self?.model.files.first(where: { $0.id == id })?.state, done > shown else { return }
                     self?.show(.working(done), file: id)
                 }
