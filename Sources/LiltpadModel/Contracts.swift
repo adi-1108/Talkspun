@@ -122,11 +122,15 @@ public protocol TextInserting: AnyObject, Sendable {
 public enum ShortcutEvent: Equatable, Sendable { case pressed, released, cancelled }
 
 public protocol ShortcutListening: AnyObject, Sendable {
-    /// `event` runs on the main thread. `cancelled` is Escape during a recording. False when access is missing.
+    /// `event` runs on the main thread. `cancelled` is Escape during a recording, or another key that joined a
+    /// modifiers-only shortcut (⌥E for é). False when access is missing.
     @MainActor func start(_ shortcut: Shortcut, event: @escaping @MainActor (ShortcutEvent) -> Void) -> Bool
     @MainActor func stop()
     /// Escape is only taken from other apps while this is true.
     @MainActor var capturesEscape: Bool { get set }
+    /// A sentence for the user while another app blocks every global shortcut, or nil.
+    @MainActor var blocked: String? { get }
+    @MainActor var onBlockedChange: ((String?) -> Void)? { get set }
 }
 
 public protocol TranscriptStoring: AnyObject, Sendable {
@@ -140,8 +144,10 @@ public protocol TranscriptStoring: AnyObject, Sendable {
 
 public protocol PermissionChecking: AnyObject, Sendable {
     var microphone: PermissionState { get }
-    /// Accessibility. macOS 27 calls it "System & App Protection Override".
+    /// Accessibility. macOS 27.0 calls it "Device Control and Data Access", 27.3 "System & App Protection Override".
     var typing: PermissionState { get }
+    /// Why typing does not work although the app is in the list, in words for the user.
+    var typingProblem: String? { get }
     func requestMicrophone() async -> Bool
     /// Shows the system prompt the first time, then opens the right settings pane.
     @MainActor func requestTyping()

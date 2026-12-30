@@ -38,6 +38,9 @@ public final class AppModel {
     // Setup
     public var microphone = PermissionState.undecided
     public var typing = PermissionState.undecided
+    /// One sentence when the shortcut or typing fails although access was given, for example "Choose Apps" on macOS 27.3
+    /// or another app that guards a password field.
+    public var typingProblem: String?
     public var packs: [LanguagePack] = []
     public var microphones: [Microphone] = []
 
