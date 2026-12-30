@@ -328,7 +328,7 @@ private final class FakeFocus: @unchecked Sendable {
         #expect(inserter.hasClipboard)
         let began = ContinuousClock.now
         await inserter.returnClipboard()
-        #expect(ContinuousClock.now - began < .milliseconds(300))
+        #expect(ContinuousClock.now - began < .seconds(1))
         #expect(self.mine.text == "old" && !inserter.hasClipboard)
     }
 

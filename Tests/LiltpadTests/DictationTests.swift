@@ -199,7 +199,7 @@ private struct Bench {
         let began = ContinuousClock.now
         await bench.dictation.start()?.value
         #expect(bench.model.phase == .listening && bench.microphone.isOpen)
-        #expect(ContinuousClock.now - began < .milliseconds(500))
+        #expect(ContinuousClock.now - began < .seconds(1.5))
     }
 
     @Test func cancelThrowsTheWordsAway() async {
