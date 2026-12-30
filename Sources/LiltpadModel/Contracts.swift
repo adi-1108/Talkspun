@@ -48,18 +48,22 @@ public struct RecognizedSpeech: Equatable, Sendable {
 
     public var text: String
     public var words: [Word]
-    /// The pack that decoded it.
+    /// The pack that decoded it, and the language it wrote.
     public var packID: String?
-    public init(text: String, words: [Word] = [], packID: String? = nil) {
+    public var language: String?
+    public init(text: String, words: [Word] = [], packID: String? = nil, language: String? = nil) {
         self.text = text
         self.words = words
         self.packID = packID
+        self.language = language
     }
 }
 
 public protocol SpeechRecognizing: AnyObject, Sendable {
-    /// Loads the installed packs. Throws when none of `packs` is on disk.
-    func prepare(packs: [String]) async throws
+    /// Loads the installed packs. Throws when none of `packs` is on disk. `muted` languages are never heard.
+    func prepare(packs: [String], muted: Set<String>) async throws
+    /// Names and rare words to listen for, most important first. Used from the next recording on.
+    func listen(for words: [String])
     /// Touches the weights so the first decode is not cold. Returns at once.
     func warmUp()
     /// Decodes finished sentences while the user is still talking.

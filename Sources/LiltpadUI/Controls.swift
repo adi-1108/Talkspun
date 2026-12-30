@@ -132,6 +132,28 @@ struct IconButton: View {
 
 // MARK: - Selection
 
+struct StandingWord: View {
+    let text: String
+    let chosen: Bool
+    var size: CGFloat = 14
+    /// With it, one line moves from word to word.
+    var line: Namespace.ID?
+
+    var body: some View {
+        Text(self.text)
+            .font(.system(size: self.size, weight: .medium))
+            .foregroundStyle(self.chosen ? .ink : .quiet)
+            .frame(minHeight: 30)
+            .overlay(alignment: .bottom) {
+                if self.chosen {
+                    let rule = Rectangle().fill(.ink).frame(height: 2)
+                    if let line { rule.matchedGeometryEffect(id: "line", in: line) } else { rule.transition(.opacity) }
+                }
+            }
+            .contentShape(.rect)
+    }
+}
+
 /// A row of words. The chosen one stands on a line, like the text on the page.
 struct WordPicker<Value: Hashable>: View {
     @Binding var selection: Value
@@ -147,16 +169,7 @@ struct WordPicker<Value: Hashable>: View {
                 Button {
                     withAnimation(.settle) { self.selection = option.value }
                 } label: {
-                    Text(option.title)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(chosen ? .ink : .quiet)
-                        .frame(minHeight: 30)
-                        .overlay(alignment: .bottom) {
-                            if chosen {
-                                Rectangle().fill(.ink).frame(height: 2).matchedGeometryEffect(id: "line", in: self.line)
-                            }
-                        }
-                        .contentShape(.rect)
+                    StandingWord(text: option.title, chosen: chosen, line: self.line)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(chosen ? .isSelected : [])

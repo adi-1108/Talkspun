@@ -11,6 +11,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var microphoneID: String?
     /// Language pack IDs in order of preference.
     public var packs = ["en-ru-uk"]
+    /// Codes of languages that an installed pack knows, but the user does not speak. They are never heard by mistake.
+    public var mutedLanguages: Set<String> = []
     /// Fix fillers, repeats, self-corrections and punctuation with the local cleanup model.
     public var cleanup = true
     /// Write "literal comma", "literal new line" or "fire emoji" as the symbol.
@@ -35,6 +37,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         self.activation = read(.activation, base.activation)
         self.microphoneID = try? values.decodeIfPresent(String.self, forKey: .microphoneID)
         self.packs = read(.packs, base.packs)
+        self.mutedLanguages = read(.mutedLanguages, base.mutedLanguages)
         self.cleanup = read(.cleanup, base.cleanup)
         self.spokenSymbols = read(.spokenSymbols, base.spokenSymbols)
         self.sounds = read(.sounds, base.sounds)

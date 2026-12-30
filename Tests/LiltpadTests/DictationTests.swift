@@ -39,7 +39,8 @@ private final class Speech: SpeechRecognizing, @unchecked Sendable {
     var error: (any Error)?
     var decoding: Duration = .zero
     private(set) var cancelled: [Int] = []
-    func prepare(packs: [String]) async throws {}
+    func prepare(packs: [String], muted: Set<String>) async throws {}
+    func listen(for words: [String]) {}
     func warmUp() {}
     func begin(utterance: Int, buffer: SampleBuffer) {}
     func preview(_ samples: [Float]) async -> String? { "hello" }

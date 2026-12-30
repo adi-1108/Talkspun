@@ -8,13 +8,28 @@ struct Voice: Equatable {
     var pack: String
     /// As `tinylid` names it, for example `en` or `ku-Sorani`.
     var language: String
+}
 
+/// What may be spoken: the installed packs in the user's order, and the languages of theirs that the user speaks.
+struct Repertoire: Equatable {
+    let packs: [String]
+    /// Codes such as `en`, in the order of the packs.
+    let languages: [String]
     /// What is assumed until something else is heard: the first language of the first pack.
-    init(firstOf packs: [String]) {
-        self.init(pack: packs[0], language: PackCatalog.languageCodes(of: packs[0]).first ?? "")
+    let usual: Voice
+
+    /// Nil without packs.
+    init?(packs: [String], muted: Set<String> = []) {
+        guard let first = packs.first else { return nil }
+        let all = packs.flatMap(PackCatalog.languageCodes(of:)), spoken = all.filter { !muted.contains($0) }
+        self.languages = spoken.isEmpty ? all : spoken
+        self.packs = packs
+        let language = self.languages.first ?? ""
+        self.usual = Voice(pack: PackCatalog.bestPack(for: language, among: packs) ?? first, language: language)
     }
 
-    init(pack: String, language: String) { (self.pack, self.language) = (pack, language) }
+    /// False when there is nothing to choose from.
+    var needsCheck: Bool { Set(self.languages).count > 1 }
 }
 
 final class LanguageCheck: @unchecked Sendable {
@@ -42,9 +57,9 @@ final class LanguageCheck: @unchecked Sendable {
 
     deinit { tinylid_free(self.model) }
 
-    /// Which language of `packs` is spoken, and the pack for it.
-    func voice(in samples: [Float], among packs: [String]) -> Voice {
-        let usual = Voice(firstOf: packs)
+    /// Which language of the repertoire is spoken, and the pack for it.
+    func voice(in samples: [Float], among choice: Repertoire) -> Voice {
+        let usual = choice.usual
         var audio = Array(samples.prefix(60 * 16_000)) // Only the first 30 seconds of speech count.
         var count = audio.count
         if self.findsSpeech {
@@ -56,7 +71,7 @@ final class LanguageCheck: @unchecked Sendable {
         var probabilities = [Float](repeating: 0, count: Int(tinylid_num_languages(self.model)))
         guard !probabilities.isEmpty, tinylid_predict_parallel(self.model, audio, count, 16_000, 0, &probabilities) == 0 else { return usual }
 
-        let covered = Set(packs.flatMap(PackCatalog.languageCodes(of:)))
+        let covered = Set(choice.languages)
         var best = (language: usual.language, probability: Float(0))
         for (index, probability) in probabilities.enumerated() {
             guard let name = tinylid_language(self.model, UInt32(index)).map({ String(cString: $0) }),
@@ -67,7 +82,7 @@ final class LanguageCheck: @unchecked Sendable {
             if weight > best.probability { best = (name, weight) }
         }
         let language = covered.isSuperset(of: ["hi", "ur"]) ? Self.written(best.language) : best.language
-        guard let pack = PackCatalog.bestPack(for: PackCatalog.base(of: language), among: packs) else { return usual }
+        guard let pack = PackCatalog.bestPack(for: PackCatalog.base(of: language), among: choice.packs) else { return usual }
         return Voice(pack: pack, language: language)
     }
 

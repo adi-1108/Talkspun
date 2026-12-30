@@ -73,6 +73,9 @@ final class SpeechPass: @unchecked Sendable {
     /// moment (https://github.com/dkaraush/tinyasr/issues/107). Taken off the word times again. 0.32 s are whole frames
     /// for the pause model (512 samples) and the recognizer (640).
     private static let leadIn = 5120
+    /// With 20 listed names, 80 % of them were heard right instead of 62 % (LibriSpeech, 784 decodes), and one was
+    /// heard that nobody said. TinyASR's default of 1.5 finds a few more, but hears five that nobody said.
+    private static let hintStrength: Float = 1
 
     private struct Piece: Decodable {
         var text: String
@@ -83,6 +86,8 @@ final class SpeechPass: @unchecked Sendable {
     }
 
     let voice: Voice
+    /// Names to listen for, with commas between them.
+    let hints: String
     /// The pass reads these, so it keeps them alive.
     let weights: PackWeights
     private let file: OpaquePointer
@@ -92,14 +97,16 @@ final class SpeechPass: @unchecked Sendable {
     private var digests: [SHA256Digest] = []
 
     /// `beam` 4 is the full search, 1 the fast draft.
-    init(_ voice: Voice, _ weights: PackWeights, beam: UInt32) throws {
+    init(_ voice: Voice, _ weights: PackWeights, beam: UInt32, hints: String = "") throws {
         var reason = [CChar](repeating: 0, count: 512)
         guard let file = tinyasr_file_new(weights.models, weights.code(for: voice.language), beam, &reason, reason.count) else {
             throw SpeechError.cannotLoad(pack: weights.pack, reason: String(cString: reason))
         }
         self.voice = voice
+        self.hints = hints
         self.weights = weights
         self.file = file
+        if !hints.isEmpty { tinyasr_file_set_context(file, nil, nil, hints, Self.hintStrength) }
         tinyasr_file_push(file, [Float](repeating: 0, count: Self.leadIn), Self.leadIn)
     }
 
@@ -158,7 +165,8 @@ final class SpeechPass: @unchecked Sendable {
         return RecognizedSpeech(
             text: text.trimmingCharacters(in: .whitespacesAndNewlines),
             words: self.pieces.map { RecognizedSpeech.Word(text: $0.text, start: time($0.start), end: time($0.end)) },
-            packID: self.weights.pack
+            packID: self.weights.pack,
+            language: PackCatalog.base(of: self.voice.language)
         )
     }
 }

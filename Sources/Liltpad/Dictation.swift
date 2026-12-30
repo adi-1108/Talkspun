@@ -152,7 +152,7 @@ final class Dictation {
         }
         let record = TranscriptRecord(
             text: text, heard: heard.text, place: destination.appName, bundleID: destination.bundleID,
-            language: heard.packID, audioSeconds: Double(samples.count) / 16_000,
+            language: heard.language, audioSeconds: Double(samples.count) / 16_000,
             latencyMilliseconds: (ContinuousClock.now - stopped).milliseconds
         )
         // Saved before delivery, so the words survive if the other app misbehaves.

@@ -31,6 +31,28 @@ import Testing
         #expect(PackWeights.code(for: "ku-Sorani", among: ["ku-Kurmanji", "ku-Sorani"], languages: []) == "ku-Sorani")
     }
 
+    @Test func listensOnlyForLanguagesTheUserSpeaks() throws {
+        #expect(Repertoire(packs: []) == nil)
+        let all = try #require(Repertoire(packs: ["en-ru-uk"]))
+        #expect(all.usual == Voice(pack: "en-ru-uk", language: "en") && all.needsCheck)
+        let english = try #require(Repertoire(packs: ["en-ru-uk"], muted: ["ru", "uk"]))
+        #expect(english.languages == ["en"] && !english.needsCheck)
+        let russian = try #require(Repertoire(packs: ["en-ru-uk", "fr-de"], muted: ["en", "fr"]))
+        #expect(russian.usual.language == "ru" && russian.languages == ["ru", "uk", "de"])
+        // Two packs know English: nothing to choose, and the more focused one writes it.
+        let twice = try #require(Repertoire(packs: ["en-es-it-pt", "en-ru-uk"], muted: ["es", "it", "pt", "ru", "uk"]))
+        #expect(!twice.needsCheck && twice.usual.pack == "en-ru-uk")
+        // Everything muted cannot be meant.
+        #expect(Repertoire(packs: ["fr-de"], muted: ["fr", "de"])?.languages == ["fr", "de"])
+    }
+
+    @Test func guessesSpokenLanguagesFromTheMac() {
+        let pack = LanguagePack(id: "en-ru-uk", languages: ["English", "Russian", "Ukrainian"], downloadBytes: 1)
+        #expect(pack.unspoken(on: ["en-IN", "hi-IN"]) == ["ru", "uk"])
+        #expect(pack.unspoken(on: ["uk", "ru-UA"]) == ["en"])
+        #expect(pack.unspoken(on: ["ja-JP"]).isEmpty)
+    }
+
     @Test func saysWhenAPackIsMissingOrBroken() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "liltpad-speech-\(UUID().uuidString)", directoryHint: .isDirectory)
         let speech = TinySpeech(models: folder)
@@ -132,6 +154,30 @@ private let models = ProcessInfo.processInfo.environment["LILTPAD_MODELS"].map {
         #expect(try await speech.finish(utterance: 2, samples: [Float](repeating: 0, count: 300)).text == "")
         #expect(try await speech.transcribe([Float](repeating: 0, count: 160_000)).text == "")
         #expect(await speech.preview([Float](repeating: 0, count: 100)) == nil)
+    }
+
+    @Test func listensForNamesInTheVocabulary() async throws {
+        let speech = try await self.speech()
+        let samples = try await self.say("Please ask Siobhan and Rohan about the invoice.")
+        let plain = try await speech.transcribe(samples)
+        speech.listen(for: ["Siobhan", "Rohan"])
+        let hinted = try await speech.transcribe(samples)
+        #expect(!plain.text.contains("Rohan") && hinted.text.contains("Rohan"), "\(plain.text) | \(hinted.text)")
+        #expect(hinted.language == "en")
+        // Work done ahead uses the same hints.
+        #expect(try await self.dictate(samples, to: speech, utterance: 1) == hinted)
+        speech.listen(for: [])
+        #expect(try await speech.transcribe(samples) == plain)
+    }
+
+    @Test func neverWritesAMutedLanguage() async throws {
+        let speech = TinySpeech(models: try #require(models), idleSeconds: 60)
+        let samples = try await self.say("Добрый день, завтра мы поедем на дачу.", voice: "Milena")
+        // This clip is taken for Ukrainian as long as that is a choice.
+        for (muted, language) in [(["en"], "uk"), (["uk"], "ru"), (["ru", "uk"], "en")] as [(Set<String>, String)] {
+            try await speech.prepare(packs: ["en-ru-uk"], muted: muted)
+            #expect(try await speech.transcribe(samples).language == language)
+        }
     }
 
     @Test func forgetsACancelledRecording() async throws {

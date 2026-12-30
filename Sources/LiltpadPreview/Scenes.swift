@@ -28,6 +28,7 @@ struct Scene {
         model.stats = UsageStats(wordsToday: 48, wordsTotal: 2_310, week: [212, 340, 96, 410, 188, 265, 48], wordsPerMinute: 134,
                                  medianLatencyMilliseconds: 240)
         model.preferences.welcomed = true
+        model.preferences.mutedLanguages = ["uk"]
         change(model)
         return model
     }
@@ -163,6 +164,17 @@ struct Scene {
         Scene(name: "small-dictate-needs-typing", size: small) { model { fresh($0); $0.typing = .undecided } },
         Scene(name: "small-welcome-1", size: small) { first() },
         Scene(name: "small-welcome-3-typing", size: small, welcomeStep: 2) { first { $0.microphone = .granted } },
+        // The pack with the longest row of names.
+        Scene(name: "small-welcome-4-language", size: small, welcomeStep: 3) {
+            first {
+                $0.microphone = .granted
+                $0.typing = .granted
+                $0.packs[0] = LanguagePack(id: "bg-sr-hr-bs-sl-mk", languages: ["Bulgarian", "Serbian", "Croatian", "Bosnian", "Slovenian", "Macedonian"],
+                                           downloadBytes: 36_792_910)
+                $0.preferences.packs = ["bg-sr-hr-bs-sl-mk"]
+                $0.preferences.mutedLanguages = ["sr", "mk"]
+            }
+        },
         Scene(name: "small-transcripts-open", size: small, model: { model { $0.page = .transcripts } }, act: { press($0, keys: [125, 36]) }),
         Scene(name: "small-vocabulary", size: small) { model { $0.page = .vocabulary } },
         Scene(name: "small-files", size: small) { model { $0.page = .files; $0.files = Demo.files } },

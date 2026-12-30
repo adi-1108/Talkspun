@@ -134,7 +134,7 @@ struct SettingsView: View {
         self.group("About") {
             VStack(alignment: .leading, spacing: 14) {
                 Text("\(Brand.name) \(self.model.version)").font(.system(size: 15, weight: .medium)).foregroundStyle(.ink)
-                Text("Free and open source under the GNU General Public License, version 3. Speech recognition is TinyASR by Telegram (GPL 3 or later). Parts of the dictation engine come from FluidVoice by altic-dev (GPL 3). Button design tokens come from BloodUI by Denish Navadiya (MIT).")
+                Text("Free and open source under the GNU General Public License, version 3. Speech recognition is TinyASR by Denis Karaush, Telegram (Apache 2.0). Parts of the dictation engine come from FluidVoice by altic-dev (GPL 3). Button design tokens come from BloodUI by Denish Navadiya (MIT).")
                     .font(.system(size: 13)).lineSpacing(4).foregroundStyle(.quiet).textSelection(.enabled)
                     .frame(maxWidth: 520, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                 Button("Source code on GitHub") { self.model.actions.openSource() }.buttonStyle(.app(.secondary, .small))
@@ -185,21 +185,34 @@ private struct PackRow: View {
     var body: some View {
         let name = Phrases.list(self.pack.languages)
         VStack(alignment: .leading, spacing: 10) {
-            Row(name, self.help) {
-                switch self.pack.state {
-                case .ready:
-                    if !self.isLast {
-                        HStack(spacing: 4) {
-                            IconButton(symbol: "trash", label: "Remove \(name)", danger: true) { self.model.actions.removePack(self.pack.id) }
-                            Toggle("Listen for \(name)", isOn: self.isUsed)
-                        }
+            if self.pack.state == .ready, self.pack.languages.count > 1, self.isUsed.wrappedValue {
+                HStack(alignment: .center, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        SpokenLanguages(pack: self.pack, model: self.model)
+                        Text("\(self.help). Turn off what you do not speak.").font(.system(size: 13)).foregroundStyle(.quiet)
                     }
-                case .failed:
-                    Button("Try again") { self.model.actions.installPack(self.pack.id) }.buttonStyle(.app(.secondary, .small))
-                default: EmptyView()
+                    Spacer(minLength: 0)
+                    self.controls(name)
                 }
+            } else {
+                Row(name, self.help) { self.controls(name) }
             }
             if case let .downloading(value) = self.pack.state { ProgressRule(value: value, label: "Downloading \(name)") }
+        }
+    }
+
+    @ViewBuilder private func controls(_ name: String) -> some View {
+        switch self.pack.state {
+        case .ready:
+            if !self.isLast {
+                HStack(spacing: 4) {
+                    IconButton(symbol: "trash", label: "Remove \(name)", danger: true) { self.model.actions.removePack(self.pack.id) }
+                    Toggle("Listen for \(name)", isOn: self.isUsed)
+                }
+            }
+        case .failed:
+            Button("Try again") { self.model.actions.installPack(self.pack.id) }.buttonStyle(.app(.secondary, .small))
+        default: EmptyView()
         }
     }
 

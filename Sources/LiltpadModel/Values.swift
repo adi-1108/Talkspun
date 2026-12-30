@@ -76,6 +76,8 @@ public struct LanguagePack: Identifiable, Hashable, Sendable {
     public var id: String
     /// Display names in file order, for example `["English", "Russian", "Ukrainian"]`.
     public var languages: [String]
+    /// The same languages as codes.
+    public var codes: [String] { self.id.split(separator: "-").map(String.init) }
     public var downloadBytes: Int64
     public var state: State
 
@@ -84,6 +86,13 @@ public struct LanguagePack: Identifiable, Hashable, Sendable {
         self.languages = languages
         self.downloadBytes = downloadBytes
         self.state = state
+    }
+
+    /// A first guess at what the user does not speak, from the languages the Mac is set up for (`en-IN`, `ru`). Empty
+    /// when none of them is in this pack.
+    public func unspoken(on macLanguages: [String]) -> Set<String> {
+        let spoken = Set(macLanguages.map { String($0.prefix { $0 != "-" && $0 != "_" }) })
+        return spoken.isDisjoint(with: self.codes) ? [] : Set(self.codes).subtracting(spoken)
     }
 }
 

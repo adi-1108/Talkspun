@@ -53,7 +53,8 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
 
     /// Held only for a moment, never during a decode.
     private let stateLock = NSLock()
-    private var packs: [String] = []
+    private var choice: Repertoire?
+    private var hints = ""
     private var live: WorkAhead?
     private var finishing = 0
     /// Goes up when a recording ends. Previews started before that give up.
@@ -69,21 +70,27 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
 
     // MARK: - Loading
 
-    public func prepare(packs wanted: [String]) async throws {
+    public func prepare(packs wanted: [String], muted: Set<String> = []) async throws {
         var seen = Set<String>()
         let packs = wanted.filter { self.files.hasPack($0) && seen.insert($0).inserted }
-        guard let first = packs.first else { throw SpeechError.noPack }
+        guard let choice = Repertoire(packs: packs, muted: muted) else { throw SpeechError.noPack }
         try await self.run {
             self.engineLock.lock()
             defer { self.engineLock.unlock() }
-            guard packs != self.stateLock.withLock({ self.packs }) else { return }
+            guard choice != self.stateLock.withLock({ self.choice }) else { return }
             self.releaseModels()
             // Checks the file now, not at the first dictation.
-            try self.load(first)
+            try self.load(choice.usual.pack)
             self.lastVoice = nil
-            self.stateLock.withLock { self.packs = packs }
+            self.stateLock.withLock { self.choice = choice }
             self.releaseWhenIdle()
         }
+    }
+
+    public func listen(for words: [String]) {
+        // TinyASR keeps 32 of them, and the more there are, the less each one helps.
+        let hints = words.filter { $0.count <= 40 && $0.contains(where: \.isLetter) && !$0.contains(where: \.isNewline) }.prefix(32).joined(separator: ", ")
+        self.stateLock.withLock { self.hints = hints }
     }
 
     public func warmUp() {
@@ -93,11 +100,10 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
     private func loadModels() {
         self.engineLock.lock()
         defer { self.engineLock.unlock() }
-        let packs = self.stateLock.withLock { self.packs }
-        guard !packs.isEmpty else { return }
+        guard let choice = self.stateLock.withLock({ self.choice }) else { return }
         // An error shows up again at the first decode.
-        _ = try? self.load(self.guess(packs).pack)
-        if Self.needCheck(packs) { self.loadLanguageCheck() }
+        _ = try? self.load(self.guess(choice).pack)
+        if choice.needsCheck { self.loadLanguageCheck() }
         self.releaseWhenIdle()
     }
 
@@ -211,21 +217,20 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
             self.releaseWhenIdle()
             self.engineLock.unlock()
         }
-        let packs = self.stateLock.withLock { self.packs }
-        guard !packs.isEmpty else { throw SpeechError.noPack }
+        guard let choice = self.stateLock.withLock({ self.choice }) else { throw SpeechError.noPack }
         switch purpose {
         case .preview:
-            return try self.pass(over: samples, self.voiceSoFar(count: samples.count, packs) { Array(samples.prefix($0)) }, for: purpose)
+            return try self.pass(over: samples, self.voiceSoFar(count: samples.count, choice) { Array(samples.prefix($0)) }, for: purpose)
         case .file:
-            return try self.pass(over: samples, self.voice(in: samples, among: packs), for: purpose)
+            return try self.pass(over: samples, self.voice(in: samples, among: choice), for: purpose)
         case let .final(work):
-            let guess = work?.pass?.voice ?? self.guess(packs)
-            guard Self.needCheck(packs) else { return try self.pass(over: samples, guess, for: purpose) }
+            let guess = work?.pass?.voice ?? self.guess(choice)
+            guard choice.needsCheck else { return try self.pass(over: samples, guess, for: purpose) }
             // The language check alone decides, exactly as if it ran first. It takes up to 40 ms, so decode in the
             // likely language meanwhile: usually it is the right one.
             let check = CheckResult()
             let group = DispatchGroup()
-            DispatchQueue.global(qos: .userInitiated).async(group: group) { check.finish(self.voice(in: samples, among: packs)) }
+            DispatchQueue.global(qos: .userInitiated).async(group: group) { check.finish(self.voice(in: samples, among: choice)) }
             let attempt = Result { try self.pass(over: samples, guess, for: purpose) { check.rulesOut(guess) } }
             group.wait() // Also after an error: the check uses models this lock protects.
             let voice = check.voice ?? guess
@@ -234,26 +239,23 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         }
     }
 
-    /// False when there is nothing to choose from.
-    private static func needCheck(_ packs: [String]) -> Bool { Set(packs.flatMap(PackCatalog.languageCodes(of:))).count > 1 }
-
     /// Needs `engineLock`.
-    private func guess(_ packs: [String]) -> Voice { self.lastVoice ?? Voice(firstOf: packs) }
+    private func guess(_ choice: Repertoire) -> Voice { self.lastVoice ?? choice.usual }
 
     /// Needs `engineLock`, or a caller that holds it and waits.
-    private func voice(in samples: [Float], among packs: [String]) -> Voice {
-        guard Self.needCheck(packs) else { return Voice(firstOf: packs) }
+    private func voice(in samples: [Float], among choice: Repertoire) -> Voice {
+        guard choice.needsCheck else { return choice.usual }
         self.loadLanguageCheck()
-        return self.languageCheck?.voice(in: samples, among: packs) ?? Voice(firstOf: packs)
+        return self.languageCheck?.voice(in: samples, among: choice) ?? choice.usual
     }
 
     /// The language of a recording that is still going on, for previews and work ahead. The first second often sounds
     /// like several languages, so it listens again after 2, 4, 8, 16 and 32 seconds. Needs `engineLock`.
-    private func voiceSoFar(count: Int, _ packs: [String], _ beginning: (Int) -> [Float]) -> Voice {
-        guard Self.needCheck(packs), count >= 16_000 else { return self.guess(packs) }
+    private func voiceSoFar(count: Int, _ choice: Repertoire, _ beginning: (Int) -> [Float]) -> Voice {
+        guard choice.needsCheck, count >= 16_000 else { return self.guess(choice) }
         let start = beginning(16_000)
         if let route, route.start == start, count < 2 * route.heard || route.heard >= 32 * 16_000 { return route.voice }
-        let voice = self.voice(in: beginning(min(count, 60 * 16_000)), among: packs)
+        let voice = self.voice(in: beginning(min(count, 60 * 16_000)), among: choice)
         self.route = Route(start: start, voice: voice, heard: count)
         return voice
     }
@@ -267,13 +269,14 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         }
         if unwanted() { throw CancellationError() }
         let pass: SpeechPass
-        if case let .final(work?) = purpose, let ahead = work.pass, ahead.voice == voice, ahead.isPrefix(of: samples) {
+        let hints = self.stateLock.withLock { self.hints }
+        if case let .final(work?) = purpose, let ahead = work.pass, ahead.voice == voice, ahead.hints == hints, ahead.isPrefix(of: samples) {
             pass = ahead
             work.pass = nil
             self.weights = ahead.weights
             self.reusedChunks += pass.pushed / SpeechPass.chunk
         } else {
-            pass = try SpeechPass(voice, self.load(voice.pack), beam: purpose.isPreview ? 1 : 4)
+            pass = try SpeechPass(voice, self.load(voice.pack), beam: purpose.isPreview ? 1 : 4, hints: hints)
         }
         while pass.advance(samples, unwanted: unwanted) {
             try Task.checkCancellation()
@@ -310,17 +313,17 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         guard self.engineLock.try() else { return 20 }
         defer { self.engineLock.unlock() }
         // Read with `engineLock` held: once the final pass has it, this never touches the pass again.
-        let (isRecording, packs) = self.stateLock.withLock { (work.isRecording, self.packs) }
+        let (isRecording, choice, hints) = self.stateLock.withLock { (work.isRecording, self.choice, self.hints) }
         guard isRecording else { return nil }
-        guard !packs.isEmpty else { return 200 }
+        guard let choice else { return 200 }
         let chunk = SpeechPass.chunk
         guard work.buffer.count >= (work.pass?.pushed ?? 0) + chunk else { return 50 }
 
-        let voice = self.voiceSoFar(count: work.buffer.count, packs) { work.buffer.range(from: 0, count: $0) }
+        let voice = self.voiceSoFar(count: work.buffer.count, choice) { work.buffer.range(from: 0, count: $0) }
         if work.pass?.voice != voice {
             // Another language than expected: starts over. On an error the final pass decodes from the start and reports it.
             work.pass = nil
-            guard let pass = try? SpeechPass(voice, self.load(voice.pack), beam: 4) else { return nil }
+            guard let pass = try? SpeechPass(voice, self.load(voice.pack), beam: 4, hints: hints) else { return nil }
             work.pass = pass
         }
         guard let pass = work.pass else { return nil }

@@ -20,19 +20,19 @@ struct PackChooser: View {
             VStack(alignment: .leading, spacing: 18) {
                 self.explanation(pack).font(.system(size: 15)).lineSpacing(4).foregroundStyle(.quiet)
                     .frame(maxWidth: 520, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                SpokenLanguages(pack: pack, model: self.model)
                 HStack(spacing: 10) {
                     switch pack.state {
                     case let .downloading(value):
-                        Text(Phrases.list(pack.languages)).font(.system(size: 15, weight: .medium)).foregroundStyle(.ink)
                         Text("\(Phrases.size(Int64(Double(pack.downloadBytes) * value))) of \(Phrases.size(pack.downloadBytes))")
                             .font(.system(size: 15).monospacedDigit()).foregroundStyle(.quiet)
                     case .failed:
-                        PackMenu(model: self.model, chosen: pack)
                         Button("Try again") { self.model.actions.installPack(pack.id) }.buttonStyle(.app(.primary))
+                        PackMenu(model: self.model)
                     default:
-                        PackMenu(model: self.model, chosen: pack)
                         Button("Download, \(Phrases.size(pack.downloadBytes))") { self.model.actions.installPack(pack.id) }
                             .buttonStyle(.app(.primary)).keyboardShortcut(.defaultAction)
+                        PackMenu(model: self.model)
                     }
                 }
             }
@@ -43,29 +43,65 @@ struct PackChooser: View {
         switch pack.state {
         case .downloading: Text("This happens once. After that \(Brand.name) works without the internet.")
         case let .failed(reason): Text(reason)
-        default: Text("Each pack covers a few languages, and \(Brand.name) hears which one you are speaking. You can add more in Settings.")
+        default: Text(pack.languages.count > 1 ? "One download covers these. Turn off what you do not speak, and \(Brand.name) mishears you less. You can add more languages later."
+            : "You can add more languages later, and \(Brand.name) hears which one you are speaking.")
         }
     }
 }
 
-/// The language names of one pack, with the whole catalog behind them.
+/// The whole catalog.
 private struct PackMenu: View {
     @Bindable var model: AppModel
-    let chosen: LanguagePack
 
     var body: some View {
         Menu {
             ForEach(self.model.packs) { pack in
-                Button(Phrases.list(pack.languages)) { self.model.preferences.packs = [pack.id] }
+                Button(Phrases.list(pack.languages)) {
+                    self.model.preferences.packs = [pack.id]
+                    self.model.preferences.mutedLanguages = []
+                }
             }
         } label: {
-            MenuLabel(text: Phrases.list(self.chosen.languages))
+            MenuLabel(text: "Other languages")
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.app(.secondary))
         .fixedSize()
-        .accessibilityLabel("Languages: \(Phrases.list(self.chosen.languages))")
+    }
+}
+
+/// The languages of one pack. The ones the user speaks stand on a line, the others are never heard.
+struct SpokenLanguages: View {
+    let pack: LanguagePack
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if self.pack.languages.count == 1 {
+            StandingWord(text: self.pack.languages[0], chosen: true, size: 15)
+        } else {
+            HStack(spacing: 18) {
+                ForEach(Array(zip(self.pack.codes, self.pack.languages)), id: \.0) { code, name in
+                    let spoken = !self.model.preferences.mutedLanguages.contains(code)
+                    Button { withAnimation(.settle) { self.model.toggleLanguage(code, of: self.pack) } } label: { StandingWord(text: name, chosen: spoken, size: 15) }
+                        .buttonStyle(.plain)
+                        .accessibilityRepresentation {
+                            Toggle(name, isOn: Binding { spoken } set: { _ in self.model.toggleLanguage(code, of: self.pack) })
+                        }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Languages you speak")
+        }
+    }
+}
+
+extension AppModel {
+    /// The last one of a pack stays on: a pack that listens for nothing makes no sense.
+    func toggleLanguage(_ code: String, of pack: LanguagePack) {
+        if self.preferences.mutedLanguages.remove(code) != nil { return }
+        let others = pack.codes.filter { $0 != code && !self.preferences.mutedLanguages.contains($0) }
+        if !others.isEmpty { self.preferences.mutedLanguages.insert(code) }
     }
 }
 

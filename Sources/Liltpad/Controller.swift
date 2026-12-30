@@ -59,6 +59,10 @@ final class Controller {
         model.version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development"
         model.vocabulary = self.vocabulary.load()
         model.packs = self.packs.catalog()
+        // Before the first download, underline the languages the Mac is set up for.
+        if !model.preferences.welcomed, model.preferences == Preferences(), let usual = model.packs.first(where: { model.preferences.packs.contains($0.id) }) {
+            model.preferences.mutedLanguages = usual.unspoken(on: Locale.preferredLanguages)
+        }
         if let damaged = self.transcripts.damagedFile {
             model.notice = "The transcript library was damaged. It was set aside as \(damaged.lastPathComponent), and a new one has started."
         }
@@ -67,6 +71,7 @@ final class Controller {
         self.reload()
         self.shortcut.onBlockedChange = { [weak self] _ in self?.refreshSystem() }
         track { [weak self] in self?.apply(model.preferences) }
+        track { [speech] in speech.listen(for: model.vocabulary.map(\.written)) }
         track { [weak self] in self?.follow(model.phase) }
     }
 
@@ -97,7 +102,7 @@ final class Controller {
         }
         self.gesture.activation = new.activation
         if new.shortcut != old?.shortcut { self.listen() }
-        if new.packs != old?.packs { self.prepare() }
+        if new.packs != old?.packs || new.mutedLanguages != old?.mutedLanguages { self.prepare() }
         if let old, new.launchAtLogin != old.launchAtLogin {
             do { try LoginItem.set(new.launchAtLogin) } catch { self.model.notice = "macOS did not allow opening at login" }
         }
@@ -119,11 +124,11 @@ final class Controller {
     }
 
     private func prepare() {
-        let wanted = self.model.preferences.packs
+        let wanted = self.model.preferences.packs, muted = self.model.preferences.mutedLanguages
         self.preparing?.cancel()
         self.preparing = Task { [weak self, speech] in
             // Fails only when no wanted pack is on disk, and then the views already ask for one.
-            try? await speech.prepare(packs: wanted)
+            try? await speech.prepare(packs: wanted, muted: muted)
             guard !Task.isCancelled else { return }
             self?.preparing = nil
         }
@@ -285,7 +290,7 @@ final class Controller {
             let text = self.finisher.finish(heard.text, destination: Destination(), vocabulary: self.model.vocabulary,
                                             preferences: self.model.preferences)
             guard text.contains(where: { !$0.isWhitespace }) else { return self.show(.failed("No words heard"), file: id) }
-            let record = TranscriptRecord(text: text, heard: heard.text, source: .file, place: url.lastPathComponent, language: heard.packID,
+            let record = TranscriptRecord(text: text, heard: heard.text, source: .file, place: url.lastPathComponent, language: heard.language,
                                           audioSeconds: Double(samples.count) / 16_000, latencyMilliseconds: (ContinuousClock.now - began).milliseconds)
             self.show(.done(record), file: id)
             if self.model.preferences.keepHistory { self.change { try $0.add(record) } }
