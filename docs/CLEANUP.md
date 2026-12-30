@@ -31,7 +31,7 @@ Because it can only choose from these actions, it cannot write a new sentence. A
 - When a "no", "not", "never" or "without" is missing after cleanup, the text as heard is used. The only exception is the "no" of a correction, like "Monday, no, Tuesday".
 - Everything in brackets, links, addresses and code must come out unchanged.
 - Small numbers stay words in sentences ("the second one", "two of them") and become digits next to a unit, a time, a date or an amount.
-- Long notes are cleaned in pieces that end at a sentence. What the engine cannot take, for example text with line breaks, stays as heard.
+- Long notes are cleaned paragraph by paragraph, in pieces that end at a sentence. Short lines such as greetings and list items stay as heard, and so does what the engine cannot take.
 - When the file with the weights is missing or damaged, the model is skipped and the app works on.
 
 ## How it was trained
