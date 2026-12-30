@@ -49,16 +49,29 @@ private final class FakeField: @unchecked Sendable {
     }
 }
 
+/// Where the user is each time it is asked. In the right field unless the test says otherwise.
+private final class FakeFocus: @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [FocusedField.Focus] = []
+    private var last = FocusedField.Focus.ready
+
+    func answer(_ answers: [FocusedField.Focus], then last: FocusedField.Focus) {
+        self.lock.withLock { (self.answers, self.last) = (answers, last) }
+    }
+    func next() -> FocusedField.Focus { self.lock.withLock { self.answers.isEmpty ? self.last : self.answers.removeFirst() } }
+}
+
 @MainActor @Suite struct SystemPasteTests {
     private let mine = PrivateBoard()
     private let field = FakeField(.text(length: 5, cursor: 5, selected: 0))
+    private let focus = FakeFocus()
 
     private func inserter(_ pressPaste: @escaping @MainActor () -> Bool) -> TextInserter {
-        TextInserter(board: self.mine.board, readField: { [field] _ in field.now }, pressPaste: pressPaste)
+        TextInserter(board: self.mine.board, readField: { [field] _ in field.now }, checkFocus: { [focus] _ in focus.next() }, pressPaste: pressPaste)
     }
 
     private func insert(_ text: String, with inserter: TextInserter) async -> InsertOutcome {
-        await inserter.enqueue { await inserter.paste(text, into: getpid(), named: "Notes") }
+        await inserter.enqueue { await inserter.deliver(text, to: FocusedField(process: getpid()), named: "Notes") }
     }
 
     // MARK: - Clipboard
@@ -282,6 +295,58 @@ private final class FakeField: @unchecked Sendable {
         #expect(Set(received) == ["one", "two", "three"] && received.count == 3)
         #expect(await self.mine.waitUntil { !self.mine.types.contains(ClipboardLoan.concealed) })
         #expect(self.mine.text == "old")
+    }
+
+    /// Saving a large clipboard takes time, and the user can be in another field when it is done.
+    @Test func nothingIsPastedWhenTheUserLeftJustBefore() async {
+        self.mine.copy("old")
+        self.focus.answer([.ready], then: .elsewhere)
+        let inserter = self.inserter { Issue.record("no paste expected"); return true }
+        #expect(await self.insert("dictated", with: inserter) == .copied(
+            reason: "Liltpad could not get back to the text field in Notes. The text is copied. Press ⌘V to paste it."
+        ))
+        #expect(self.mine.text == "dictated")
+    }
+
+    @Test func whoComesBackGetsTheTextOnce() async {
+        self.mine.copy("old")
+        self.focus.answer([.ready, .elsewhere, .elsewhere], then: .ready)
+        var received: [String?] = []
+        let inserter = self.inserter {
+            self.mine.read(after: .milliseconds(10)) { received.append($0); self.field.receive($0) }
+            return true
+        }
+        #expect(await self.insert("dictated", with: inserter) == .inserted)
+        #expect(received == ["dictated"])
+    }
+
+    @Test func quittingGivesTheClipboardBackAtOnce() async {
+        self.mine.copy("old")
+        self.field.now = .unreadable
+        let inserter = self.inserter { self.mine.read(after: .milliseconds(10)); return true }
+        #expect(await self.insert("dictated", with: inserter) == .inserted)
+        #expect(inserter.hasClipboard)
+        let began = ContinuousClock.now
+        await inserter.returnClipboard()
+        #expect(ContinuousClock.now - began < .milliseconds(300))
+        #expect(self.mine.text == "old" && !inserter.hasClipboard)
+    }
+
+    @Test func onlyTheFieldOfTheRecordingGetsTheText() {
+        func judge(_ role: String, password: Bool = false, ours: Bool = false, same: Bool?, rebuilt: Bool = false) -> FocusedField.Focus {
+            FocusedField.judge(role: role, isPassword: password, isOurs: ours, isSame: same) { rebuilt }
+        }
+        #expect(judge("AXTextArea", same: true) == .ready)
+        #expect(judge("AXTextArea", same: false) == .elsewhere, "another field of the same app")
+        #expect(judge("AXTextArea", same: false, rebuilt: true) == .ready)
+        #expect(judge("AXButton", same: false, rebuilt: true) == .elsewhere)
+        for rebuilt in [false, true] { #expect(judge("AXTextField", password: true, same: false, rebuilt: rebuilt) == .elsewhere) }
+        #expect(judge("AXTextField", password: true, same: nil) == .elsewhere)
+        #expect(judge("AXTextField", password: true, same: true) == .ready, "dictating a password on purpose")
+        // Terminals and games say little, and still take a paste.
+        #expect(judge("AXWindow", same: true) == .ready && judge("", same: nil) == .ready)
+        #expect(judge("AXImage", same: true) == .notText && judge("AXImage", same: false) == .elsewhere)
+        #expect(judge("AXGroup", ours: true, same: true) == .notText)
     }
 
     @Test func aClosedAppGivesAReason() async {

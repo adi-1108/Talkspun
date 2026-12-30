@@ -75,13 +75,25 @@ struct FocusedField: @unchecked Sendable {
     func check() -> Focus {
         guard let now = Self.current(), now.process == self.process else { return .elsewhere }
         guard let element = now.element else { return self.element == nil ? .ready : .elsewhere }
-        let role = element.string(kAXRoleAttribute) ?? ""
-        if Self.neverText.contains(role) { return .notText }
+        return Self.judge(
+            role: element.string(kAXRoleAttribute) ?? "", isPassword: element.string(kAXSubroleAttribute) == kAXSecureTextFieldSubrole,
+            isOurs: now.process == getpid(), isSame: self.element.map { CFEqual($0, element) }
+        ) {
+            guard let original = self.element else { return false }
+            return original.isGone || (original.frame != nil && original.frame == element.frame)
+        }
+    }
+
+    /// `isSame` is nil when the app did not say where recording started. `isRebuilt`: web apps replace their fields all the
+    /// time, and then the old one is gone or the new one is in the same place. If not, the user went to another field.
+    static func judge(role: String, isPassword: Bool, isOurs: Bool, isSame: Bool?, isRebuilt: () -> Bool) -> Focus {
+        // What was said for another field must never end up in a password.
+        if isPassword, isSame != true { return .elsewhere }
         // Recording can be started from Liltpad's own window, where a paste would go nowhere.
-        if now.process == getpid(), !["AXTextField", "AXTextArea"].contains(role) { return .notText }
-        guard let original = self.element, !CFEqual(original, element) else { return .ready }
-        // Web apps rebuild their fields all the time, so any place for text in the same app counts.
-        return Self.maybeText.contains(role) ? .ready : .elsewhere
+        if self.neverText.contains(role) || (isOurs && !["AXTextField", "AXTextArea"].contains(role)) {
+            return isSame == false ? .elsewhere : .notText
+        }
+        return isSame != false || (self.maybeText.contains(role) && isRebuilt()) ? .ready : .elsewhere
     }
 
     /// Asks for the app, the window and the field to be in front. They follow a moment later, so `check` again.
@@ -119,6 +131,18 @@ private extension AXUIElement {
     var isAnswering: Bool {
         var role: CFTypeRef?
         return self.ask { AXUIElementCopyAttributeValue(self, kAXRoleAttribute as CFString, &role) } != .cannotComplete
+    }
+
+    /// The app has taken this element out of its window.
+    var isGone: Bool {
+        var role: CFTypeRef?
+        return self.ask { AXUIElementCopyAttributeValue(self, kAXRoleAttribute as CFString, &role) } == .invalidUIElement
+    }
+
+    var frame: CGRect? {
+        guard let value = self.value("AXFrame"), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var frame = CGRect.zero
+        return AXValueGetValue(value as! AXValue, .cgRect, &frame) ? frame : nil
     }
 
     func value(_ attribute: String) -> CFTypeRef? {

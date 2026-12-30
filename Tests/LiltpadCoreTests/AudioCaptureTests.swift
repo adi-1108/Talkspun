@@ -118,6 +118,21 @@ private final class Counter: @unchecked Sendable {
         return capture
     }
 
+    /// A driver can hang for seconds. Whoever cancelled wants to talk again now.
+    @Test func stoppingAnswersAStartThatHangs() async throws {
+        let hardware = FakeHardware([mac], standard: mac)
+        hardware.set(.init(hang: 1), for: mac)
+        let capture = MicrophoneCapture(hardware: hardware, timing: quick)
+        let began = Date.now
+        let opening = Task { try await capture.start(microphoneID: nil, level: { _ in }, failure: { _ in }) }
+        try await Task.sleep(for: .milliseconds(50))
+        async let samples = capture.stop()
+        await #expect(throws: CancellationError.self) { _ = try await opening.value }
+        #expect(Date.now.timeIntervalSince(began) < 0.5)
+        #expect(await samples.allSatisfy { $0 == 0 })
+        try await until { hardware.opened.first?.isClosed == true }
+    }
+
     @Test func returnsEverySampleUpToTheLastPartialBlock() async throws {
         let hardware = FakeHardware([mac], standard: mac)
         let capture = try await self.start(hardware)

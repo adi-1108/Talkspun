@@ -95,6 +95,8 @@ private final class Recording: @unchecked Sendable {
     private var active = 0
     private var brokenSource = 0
     private var isEnded = false
+    /// Answers the caller that waits for the first audio.
+    private var opening: FirstAnswer<Result<SampleBuffer, any Error>>?
     private var resampler: Resampler?
     private var meter: [Float] = []
     private var lastArrival = DispatchTime.now()
@@ -114,6 +116,7 @@ private final class Recording: @unchecked Sendable {
 
     func begin(_ reply: @escaping @Sendable (Result<SampleBuffer, any Error>) -> Void) {
         let answer = FirstAnswer(reply)
+        self.lock.withLock { self.opening = answer }
         self.control.async {
             do {
                 try self.openMicrophone()
@@ -134,8 +137,13 @@ private final class Recording: @unchecked Sendable {
     func end(_ reply: @escaping @Sendable ([Float]) -> Void) {
         let answer = FirstAnswer(reply)
         let stopTime = mach_absolute_time()
-        self.lock.withLock { self.isEnded = true }
+        let opening = self.lock.withLock {
+            self.isEnded = true
+            return self.opening
+        }
         self.news.signal() // Ends a start that still waits for audio.
+        // A driver that hangs keeps only this recording waiting, not the next one.
+        opening?.give(.failure(CancellationError()))
         self.control.async {
             self.watch?.cancel()
             self.waitForAudio(until: stopTime)

@@ -149,6 +149,17 @@ struct StoreTranscriptTests {
         #expect(try store.search("damage", limit: 10, offset: 0).count == 1)
     }
 
+    @Test func deletingEverythingAlsoDeletesDamagedLibraries() throws {
+        try PrivateFile.write(Data(repeating: 7, count: 20000), to: self.folder.library)
+        let store = try TranscriptStore(url: self.folder.library)
+        try store.add(record("new"))
+        #expect(self.folder.names.contains { $0.contains("damaged") })
+        try store.deleteAll()
+        #expect(!self.folder.names.contains { $0.contains("damaged") })
+        #expect(store.damagedFile == nil)
+        #expect(try store.search("", limit: 10, offset: 0).isEmpty)
+    }
+
     @Test func damageBehindTheFirstPageKeepsTheNewWords() throws {
         let store = try TranscriptStore(url: self.folder.library)
         for index in 0..<400 { try store.add(record("entry \(index) " + String(repeating: "lorem ", count: 40), at: Double(index))) }

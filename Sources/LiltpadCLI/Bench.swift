@@ -36,7 +36,7 @@ struct Bench {
             let start = clock.now
             let result = try await speech.finish(utterance: index, samples: samples)
             let heard = clock.now
-            let cleaned = cleanup?.apply(to: result.text)
+            let cleaned = cleanup?.apply(to: result)
             let end = clock.now
             try CLI.write(Line(file: clip.name, reference: clip.reference, text: result.text, cleaned: cleaned, pack: result.packID,
                                seconds: (Double(samples.count) / 16).rounded() / 1000, milliseconds: (heard - start).milliseconds,

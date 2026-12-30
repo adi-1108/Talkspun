@@ -33,7 +33,7 @@ enum PrivateFile {
     /// Renames a damaged file, so a new one can take its place and nothing is lost. `companions` are endings such as "-wal".
     static func moveAside(_ url: URL, companions: [String] = []) throws -> URL {
         let time = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", locale: .init(identifier: "en_US_POSIX"), timeZone: .current, calendar: .init(identifier: .gregorian)))
-        let name = "\(url.deletingPathExtension().lastPathComponent) damaged \(time) \(UUID().uuidString.prefix(4))"
+        let name = "\(self.damagedName(of: url)) \(time) \(UUID().uuidString.prefix(4))"
         let target = url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
         try FileManager.default.moveItem(at: url, to: target)
         for ending in companions where FileManager.default.fileExists(atPath: url.path + ending) {
@@ -41,6 +41,15 @@ enum PrivateFile {
         }
         return target
     }
+
+    static func removeMovedAside(_ url: URL) throws {
+        let folder = url.deletingLastPathComponent(), start = "\(self.damagedName(of: url)) "
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name.hasPrefix(start) {
+            try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
+    private static func damagedName(of url: URL) -> String { "\(url.deletingPathExtension().lastPathComponent) damaged" }
 }
 
 /// One value in one readable JSON file.

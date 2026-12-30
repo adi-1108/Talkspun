@@ -35,7 +35,7 @@ struct StudentTests {
             #expect(!model.warmUp())
             #expect(model.clean("we we need this") == "we we need this")
             // The rules in Swift still work.
-            let text = TextFinisher(model: model).finish("Um, we we need five euros.", destination: Destination(), vocabulary: [], preferences: Preferences())
+            let text = TextFinisher(model: model).finish("Um, we we need five euros.", language: nil, destination: Destination(), vocabulary: [], preferences: Preferences())
             #expect(text == "We we need €5.")
         }
     }

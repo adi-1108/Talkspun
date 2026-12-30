@@ -30,12 +30,19 @@ final class Dictation {
 
     private var run = 0
     private var stopRequested = false
+    /// The shortcut was pressed while the words before it were still being written down.
+    private var startsAgain = false
+    /// The text is ready and saved, and waits for the other app. A new recording can start meanwhile.
+    private var isDelivering = false
     private var destination: Task<Destination, Never>?
     private var drafts: Task<Void, Never>?
     private var limit: Task<Void, Never>?
     private var opening: Task<SampleBuffer, any Error>?
     /// A cancelled recording may still be opening or closing the microphone. The next one waits for it.
     private var closing: Task<Void, Never>?
+
+    /// From an accepted press until the recording ends.
+    var isRecording: Bool { self.model.phase == .starting || self.model.phase == .listening || self.startsAgain }
 
     init(model: AppModel, parts: Parts, ownBundleID: String?, cue: @escaping (Cue) -> Void = { _ in },
          recordChanged: @escaping () -> Void = {}) {
@@ -46,24 +53,28 @@ final class Dictation {
         self.recordChanged = recordChanged
     }
 
+    // `start`, `stop` and `cancel` change the phase before they return, so a key that is released at once is never missed.
+    // What takes longer happens in the task they return. Tests wait for it.
+
     func toggle() {
-        switch self.model.phase {
-        case .idle, .failed: Task { await self.start() }
-        case .starting, .listening: Task { await self.stop() }
-        case .finishing: break
-        }
+        if self.isRecording { self.stop() } else { self.start() }
     }
 
-    func start() async {
-        guard !self.model.phase.isActive else { return }
+    @discardableResult
+    func start() -> Task<Void, Never>? {
+        if self.model.phase == .finishing, !self.isDelivering {
+            self.startsAgain = true
+            return nil
+        }
+        guard !self.isRecording else { return nil }
         guard self.model.canDictate else {
             self.model.phase = .failed(self.model.microphone == .granted
                 ? "Download a language first" : "Allow the microphone first")
-            return
+            return nil
         }
         self.run += 1
-        let run = self.run
         self.stopRequested = false
+        self.isDelivering = false
         self.model.draft = ""
         self.model.notice = nil
         self.model.levels = Array(repeating: 0, count: self.model.levels.count)
@@ -74,7 +85,11 @@ final class Dictation {
         self.destination = Task { await inserter.currentDestination() }
         self.parts.speech.warmUp()
         self.parts.finisher.warmUp()
+        let run = self.run
+        return Task { await self.open(run) }
+    }
 
+    private func open(_ run: Int) async {
         await self.closing?.value
         // Cancelled while waiting: the microphone was never opened for this run.
         guard run == self.run else { return }
@@ -106,70 +121,87 @@ final class Dictation {
         self.drafts = self.makeDrafts(from: buffer, run: run)
         self.limit = Task { [weak self] in
             guard (try? await Task.sleep(for: Self.longestSpeech)) != nil else { return }
-            await self?.stop()
+            self?.stop()
         }
         // The key was released while the microphone was still opening.
-        if self.stopRequested { await self.stop() }
+        if self.stopRequested { await self.stop()?.value }
     }
 
-    func stop() async {
-        if self.model.phase == .starting {
-            self.stopRequested = true
-            return
-        }
-        guard self.model.phase == .listening else { return }
-        let run = self.run
-        let stopped = ContinuousClock.now
+    @discardableResult
+    func stop() -> Task<Void, Never>? {
+        self.startsAgain = false
+        if self.model.phase == .starting { self.stopRequested = true }
+        guard self.model.phase == .listening else { return nil }
         self.model.phase = .finishing
         self.endTimers()
-        let samples = await self.parts.audio.stop()
-        self.cue(.stop)
-        guard run == self.run else { return }
-        guard samples.count >= Self.shortestSpeech else {
-            self.parts.speech.cancel(utterance: run)
-            self.model.phase = .idle
-            return
-        }
+        let run = self.run, stopped = ContinuousClock.now
+        return Task { await self.finish(run, stopped) }
+    }
 
-        let heard: RecognizedSpeech
-        do {
-            heard = try await self.parts.speech.finish(utterance: run, samples: samples)
-        } catch {
-            guard run == self.run else { return }
-            self.model.phase = .failed(error.localizedDescription)
-            return
-        }
-        guard run == self.run else { return }
-        let destination = await self.destination?.value ?? Destination()
-        let text = self.parts.finisher.finish(heard.text, destination: destination,
-                                              vocabulary: self.model.vocabulary, preferences: self.model.preferences)
-        guard run == self.run else { return }
-        // "Literal new line" on its own is a real answer, although nothing in it can be seen.
-        guard heard.text.contains(where: { !$0.isWhitespace }), !text.isEmpty else {
-            self.model.phase = .idle
-            self.model.notice = "No words heard"
-            return
-        }
-        let record = TranscriptRecord(
-            text: text, heard: heard.text, place: destination.appName, bundleID: destination.bundleID,
-            language: heard.language, audioSeconds: Double(samples.count) / 16_000,
-            latencyMilliseconds: (ContinuousClock.now - stopped).milliseconds
-        )
+    private func finish(_ run: Int, _ stopped: ContinuousClock.Instant) async {
+        let place = self.destination
+        guard let record = await self.record(run, stopped) else { return self.startIfAsked() }
+        let destination = await place?.value ?? Destination()
         // Saved before delivery, so the words survive if the other app misbehaves.
         self.keep(record)
-        if destination.bundleID != self.ownBundleID,
-           case let .copied(reason) = await self.parts.inserter.insert(text, into: destination),
-           run == self.run {
-            self.model.notice = reason
-        }
-        guard run == self.run else { return }
         self.model.latest = record
+        self.isDelivering = true
+        self.startIfAsked()
+
+        var outcome = InsertOutcome.inserted
+        if destination.bundleID != self.ownBundleID { outcome = await self.parts.inserter.insert(record.text, into: destination) }
+        guard run == self.run else {
+            if case let .copied(reason) = outcome { self.model.notice = "The text before this one: \(reason)" }
+            return
+        }
+        if case let .copied(reason) = outcome { self.model.notice = reason }
+        self.isDelivering = false
         self.model.draft = ""
         self.model.phase = .idle
     }
 
-    func cancel() async {
-        guard self.model.phase == .starting || self.model.phase == .listening else { return }
+    /// The finished words, or nil with the phase already set when there are none.
+    private func record(_ run: Int, _ stopped: ContinuousClock.Instant) async -> TranscriptRecord? {
+        let samples = await self.parts.audio.stop()
+        self.cue(.stop)
+        guard samples.count >= Self.shortestSpeech else {
+            self.parts.speech.cancel(utterance: run)
+            self.model.phase = .idle
+            return nil
+        }
+        let heard: RecognizedSpeech
+        do {
+            heard = try await self.parts.speech.finish(utterance: run, samples: samples)
+        } catch {
+            self.model.phase = .failed(error.localizedDescription)
+            return nil
+        }
+        let destination = await self.destination?.value ?? Destination()
+        let text = self.parts.finisher.finish(heard.text, language: heard.language, destination: destination,
+                                              vocabulary: self.model.vocabulary, preferences: self.model.preferences)
+        // "Literal new line" on its own is a real answer, although nothing in it can be seen.
+        guard heard.text.contains(where: { !$0.isWhitespace }), !text.isEmpty else {
+            self.model.phase = .idle
+            self.model.notice = "No words heard"
+            return nil
+        }
+        return TranscriptRecord(
+            text: text, heard: heard.text, place: destination.appName, bundleID: destination.bundleID,
+            language: heard.language, audioSeconds: Double(samples.count) / 16_000,
+            latencyMilliseconds: (ContinuousClock.now - stopped).milliseconds
+        )
+    }
+
+    private func startIfAsked() {
+        guard self.startsAgain else { return }
+        self.startsAgain = false
+        self.start()
+    }
+
+    @discardableResult
+    func cancel() -> Task<Void, Never>? {
+        self.startsAgain = false
+        guard self.isRecording else { return nil }
         let old = self.run
         let opening = self.opening
         let opened = self.model.phase == .listening
@@ -180,15 +212,16 @@ final class Dictation {
         self.model.draft = ""
         self.model.phase = .idle
         self.cue(.cancel)
-        guard opened || opening != nil else { return }
+        guard opened || opening != nil else { return nil }
         let audio = self.parts.audio
         let closing = Task {
-            // Nothing to close when opening failed.
-            if let opening, (try? await opening.value) == nil { return }
+            // Ends an opening that takes long, so the next recording does not have to wait for it.
             _ = await audio.stop()
+            // It may have finished opening just now.
+            if let opening, (try? await opening.value) != nil { _ = await audio.stop() }
         }
         self.closing = closing
-        await closing.value
+        return closing
     }
 
     private func keep(_ record: TranscriptRecord) {
@@ -204,7 +237,7 @@ final class Dictation {
     private func microphoneLost(_ reason: String, run: Int) async {
         guard run == self.run, self.model.phase == .listening else { return }
         // What was said so far is worth keeping.
-        await self.stop()
+        await self.stop()?.value
         if self.model.notice == nil { self.model.notice = reason }
     }
 

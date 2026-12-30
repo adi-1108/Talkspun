@@ -17,6 +17,7 @@ sign=${LILTPAD_SIGN:--}
 [[ $(sw_vers -productVersion | cut -d. -f1) -ge 15 ]] || { echo "Liltpad needs macOS 15 or later." >&2; exit 1; }
 xcode-select -p >/dev/null 2>&1 || { echo "Install the Command Line Tools first: xcode-select --install" >&2; exit 1; }
 
+scripts/check_network.sh
 swift build -c release --product "$name"
 products=$(swift build -c release --show-bin-path)
 
@@ -32,6 +33,10 @@ for bundle in "$products"/*.bundle; do
 done
 cp packaging/AppIcon.icns "$stage/Resources/AppIcon.icns"
 cp LICENSE NOTICE.md "$stage/Resources/"
+# The licences of what is inside ask to travel with it.
+mkdir "$stage/Resources/Licenses"
+cp -R Vendor/TinyASR/Notices "$stage/Resources/Licenses/TinyASR"
+cp Vendor/BloodUI/LICENSE "$stage/Resources/Licenses/BloodUI.txt"
 sed "s/@VERSION@/$version/g" packaging/Info.plist > "$stage/Info.plist"
 plutil -lint -s "$stage/Info.plist"
 

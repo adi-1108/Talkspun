@@ -32,7 +32,8 @@ final class ClipboardLoan {
         let item = NSPasteboardItem()
         item.setDataProvider(self.offer, forTypes: [.string])
         for marker in [Self.transient, Self.concealed, Self.generated] { item.setData(Data(), forType: marker) }
-        let cleared = board.clearContents()
+        // Universal Clipboard would hand the text to the user's other devices.
+        let cleared = board.prepareForNewContents(with: .currentHostOnly)
         guard board.writeObjects([item]) else {
             Self.write(saved, to: board, ifUnchangedSince: cleared)
             return nil
@@ -68,9 +69,9 @@ final class ClipboardLoan {
         return Self.copy(self.text, to: self.board)
     }
 
-    /// A normal copy without markers, so clipboard managers do keep it.
+    /// A normal copy without markers, so clipboard managers do keep it. It stays on this Mac all the same.
     static func copy(_ text: String, to board: NSPasteboard) -> Bool {
-        board.clearContents()
+        board.prepareForNewContents(with: .currentHostOnly)
         return board.setString(text, forType: .string)
     }
 
@@ -119,7 +120,9 @@ final class ClipboardLoan {
         }
         // The same text copied again still raises the count, so equal text is never mistaken for ours.
         guard board.changeCount == count else { return false }
-        board.clearContents()
+        // Password managers keep their copies on this Mac, and macOS does not say so. The marker does.
+        let isSecret = saved.contains { $0.contains { $0.type == self.concealed } }
+        board.prepareForNewContents(with: isSecret ? .currentHostOnly : [])
         return items.isEmpty || board.writeObjects(items)
     }
 }

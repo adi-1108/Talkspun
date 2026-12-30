@@ -51,14 +51,14 @@ struct TextTests {
         var preferences = Preferences()
         preferences.cleanup = cleanup
         preferences.spokenSymbols = symbols
-        return self.finisher.finish(heard, destination: Destination(), vocabulary: [], preferences: preferences)
+        return self.finisher.finish(heard, language: nil, destination: Destination(), vocabulary: [], preferences: preferences)
     }
 
     @Test(arguments: sections)
     func examples(_ section: Section) {
         #expect(!section.examples.isEmpty)
         for example in section.examples {
-            let text = Self.finisher.finish(example.heard, destination: example.destination, vocabulary: example.vocabulary, preferences: example.preferences)
+            let text = Self.finisher.finish(example.heard, language: nil, destination: example.destination, vocabulary: example.vocabulary, preferences: example.preferences)
             #expect(text == example.finished, "heard: \(example.heard)")
         }
     }
@@ -79,6 +79,19 @@ struct TextTests {
         #expect(Self.finish(heard, cleanup: false, symbols: false) == heard)
         #expect(Self.finish(heard, cleanup: false) == "um send send it, it costs €5 🔥")
         #expect(Self.finish("um it costs five euros", symbols: false).hasPrefix("It costs 5 euros"))
+    }
+
+    /// "Er" and "um" are words there, and cleanup would take them for fillers.
+    @Test(arguments: [("Er mag Pizza.", "de"), ("Quero um café.", "pt"), ("Er was niemand.", "nl"), ("Hun er i Oslo.", "no")])
+    func otherLanguagesKeepEveryWord(_ heard: String, _ language: String) {
+        #expect(Self.finisher.finish(heard, language: language, destination: Destination(), vocabulary: [], preferences: Preferences()) == heard)
+    }
+
+    @Test func warmingUpKeepsTheCompiledVocabulary() {
+        let finisher = TextFinisher(), entries = [VocabularyEntry(spoken: ["merry gold"], written: "Marigold")]
+        _ = finisher.finish("hello", language: "en", destination: Destination(), vocabulary: entries, preferences: Preferences())
+        finisher.warmUp()
+        #expect(finisher.compiled?.entries == entries)
     }
 
     // MARK: Long notes
@@ -106,7 +119,7 @@ struct TextTests {
         await withTaskGroup(of: Bool.self) { group in
             for example in examples + examples {
                 group.addTask {
-                    Self.finisher.finish(example.heard, destination: example.destination, vocabulary: example.vocabulary,
+                    Self.finisher.finish(example.heard, language: nil, destination: example.destination, vocabulary: example.vocabulary,
                                          preferences: example.preferences) == example.finished
                 }
             }

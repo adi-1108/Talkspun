@@ -54,6 +54,8 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
     /// Held only for a moment, never during a decode.
     private let stateLock = NSLock()
     private var choice: Repertoire?
+    /// The number of the last `prepare`. An older one that is still waiting has nothing to say any more.
+    private var prepared = 0
     private var hints = ""
     private var live: WorkAhead?
     private var finishing = 0
@@ -73,11 +75,16 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
     public func prepare(packs wanted: [String], muted: Set<String> = []) async throws {
         var seen = Set<String>()
         let packs = wanted.filter { self.files.hasPack($0) && seen.insert($0).inserted }
+        let number = self.stateLock.withLock {
+            self.prepared += 1
+            return self.prepared
+        }
         guard let choice = Repertoire(packs: packs, muted: muted) else { throw SpeechError.noPack }
         try await self.run {
             self.engineLock.lock()
             defer { self.engineLock.unlock() }
-            guard choice != self.stateLock.withLock({ self.choice }) else { return }
+            let (isLast, current) = self.stateLock.withLock { (number == self.prepared, self.choice) }
+            guard isLast, choice != current else { return }
             self.releaseModels()
             // Checks the file now, not at the first dictation.
             try self.load(choice.usual.pack)
@@ -220,7 +227,10 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         guard let choice = self.stateLock.withLock({ self.choice }) else { throw SpeechError.noPack }
         switch purpose {
         case .preview:
-            return try self.pass(over: samples, self.voiceSoFar(count: samples.count, choice) { Array(samples.prefix($0)) }, for: purpose)
+            // Work ahead has listened to the recording from its start. A long preview begins somewhere in the middle.
+            let voice = self.stateLock.withLock { self.live }?.pass?.voice
+                ?? self.voiceSoFar(count: samples.count, choice) { Array(samples.prefix($0)) }
+            return try self.pass(over: samples, voice, for: purpose)
         case .file:
             return try self.pass(over: samples, self.voice(in: samples, among: choice), for: purpose)
         case let .final(work):

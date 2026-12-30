@@ -93,21 +93,26 @@ public struct Destination: Equatable, Sendable {
     public var processID: Int32?
     /// Text just before the cursor, when the app exposes it.
     public var precedingText: String
+    /// Tells the inserter which field this was, because a new recording can start before the last text is delivered.
+    public var fieldID: Int
 
     public init(appName: String = "", bundleID: String? = nil, windowTitle: String? = nil,
-                processID: Int32? = nil, precedingText: String = "") {
+                processID: Int32? = nil, precedingText: String = "", fieldID: Int = 0) {
         self.appName = appName
         self.bundleID = bundleID
         self.windowTitle = windowTitle
         self.processID = processID
         self.precedingText = precedingText
+        self.fieldID = fieldID
     }
 }
 
 public protocol TextFinishing: AnyObject, Sendable {
     func warmUp()
     /// Speech model output in, text to deliver out. Never throws: on any doubt it returns the words as heard.
-    func finish(_ heard: String, destination: Destination, vocabulary: [VocabularyEntry], preferences: Preferences) -> String
+    /// `language` is what the speech model heard, such as "de". Nil when it is not known.
+    func finish(_ heard: String, language: String?, destination: Destination, vocabulary: [VocabularyEntry],
+                preferences: Preferences) -> String
 }
 
 public enum InsertOutcome: Equatable, Sendable {

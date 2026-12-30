@@ -58,6 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// A paste borrows the clipboard for a moment. Quitting in that moment must not lose what the user had copied.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let controller, controller.hasClipboard else { return .terminateNow }
+        Task {
+            await controller.returnClipboard()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     @objc func showWindow(_ sender: Any?) { self.window?.show() }
 
     private static var openedAtLogin: Bool {

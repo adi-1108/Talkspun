@@ -61,6 +61,9 @@ public final class TranscriptStore: TranscriptStoring, @unchecked Sendable {
             try database.run("VACUUM")
             try database.run("PRAGMA wal_checkpoint(TRUNCATE)")
         }
+        // A damaged library that was set aside holds words too.
+        try PrivateFile.removeMovedAside(self.url)
+        self.lock.withLock { self.movedFile = nil }
     }
 
     // MARK: Reading

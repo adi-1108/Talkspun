@@ -19,12 +19,14 @@ final class Controller {
     private let preferences: PreferencesStore
     private let shortcut = ShortcutMonitor()
     private let cues = Cues()
+    private let inserter = TextInserter()
     private let dictation: Dictation
 
     private var gesture: ShortcutGesture
     private var applied: Preferences?
     private var awake: SleepGuard?
     private var search = 0
+    private var isSearching = false
     private var importing: Task<Void, Never>?
     private var preparing: Task<Void, Never>?
 
@@ -46,7 +48,7 @@ final class Controller {
         self.dictation = Dictation(
             model: model,
             parts: .init(audio: self.microphone, speech: self.speech, finisher: self.finisher,
-                         inserter: TextInserter(), store: self.transcripts),
+                         inserter: self.inserter, store: self.transcripts),
             ownBundleID: Bundle.main.bundleIdentifier,
             cue: { cue in
                 guard model.preferences.sounds else { return }
@@ -85,6 +87,10 @@ final class Controller {
         if self.model.preferences.launchAtLogin != opensAtLogin { self.model.preferences.launchAtLogin = opensAtLogin }
     }
 
+    /// False when nothing of the user is still on loan, so the app can quit at once.
+    var hasClipboard: Bool { self.inserter.hasClipboard }
+    func returnClipboard() async { await self.inserter.returnClipboard() }
+
     // MARK: - Following the state
 
     private func follow(_ phase: Phase) {
@@ -113,12 +119,10 @@ final class Controller {
     }
 
     private func handle(_ event: ShortcutEvent) {
-        let phase = self.model.phase
-        let recording = phase == .starting || phase == .listening
-        switch self.gesture.handle(event, at: self.shortcut.eventTime, recording: recording) {
-        case .start: Task { await self.dictation.start() }
-        case .stop: Task { await self.dictation.stop() }
-        case .cancel: Task { await self.dictation.cancel() }
+        switch self.gesture.handle(event, at: self.shortcut.eventTime, recording: self.dictation.isRecording) {
+        case .start: self.dictation.start()
+        case .stop: self.dictation.stop()
+        case .cancel: self.dictation.cancel()
         case nil: break
         }
     }
@@ -139,7 +143,7 @@ final class Controller {
     private func connect() {
         var actions = AppActions()
         actions.toggleDictation = { [weak self] in self?.dictation.toggle() }
-        actions.cancelDictation = { [weak self] in Task { await self?.dictation.cancel() } }
+        actions.cancelDictation = { [weak self] in _ = self?.dictation.cancel() }
         actions.requestMicrophone = { [weak self] in
             Task {
                 _ = await self?.permissions.requestMicrophone()
@@ -160,8 +164,14 @@ final class Controller {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
-        actions.deleteTranscripts = { [weak self] ids in self?.change { try $0.delete(ids) } }
-        actions.deleteAllTranscripts = { [weak self] in self?.change { try $0.deleteAll() } }
+        actions.deleteTranscripts = { [weak self] ids in
+            self?.change { try $0.delete(ids) }
+            if let latest = self?.model.latest, ids.contains(latest.id) { self?.model.latest = nil }
+        }
+        actions.deleteAllTranscripts = { [weak self] in
+            self?.change { try $0.deleteAll() }
+            self?.model.latest = nil
+        }
         actions.saveVocabulary = { [weak self] entry in
             guard let self else { return }
             var entries = self.model.vocabulary
@@ -194,12 +204,14 @@ final class Controller {
     }
 
     private func loadMore() {
-        guard self.model.hasMoreTranscripts else { return }
+        // The page after a list that is about to change would be the wrong one. The new list asks again.
+        guard self.model.hasMoreTranscripts, !self.isSearching else { return }
         self.fetch(limit: Self.pageSize, offset: self.model.transcripts.count)
     }
 
     private func fetch(limit: Int, offset: Int) {
         self.search += 1
+        self.isSearching = true
         let search = self.search
         let query = self.model.query
         let store = self.transcripts
@@ -208,7 +220,9 @@ final class Controller {
                 (try? store.search(query, limit: limit + 1, offset: offset), offset == 0 ? try? store.stats(now: .now) : nil)
             }.value
             // A newer search has already started.
-            guard let self, search == self.search, let found else { return }
+            guard let self, search == self.search else { return }
+            self.isSearching = false
+            guard let found else { return }
             let page = Array(found.prefix(limit))
             self.model.transcripts = offset == 0 ? page : self.model.transcripts + page
             self.model.hasMoreTranscripts = found.count > limit
@@ -287,8 +301,8 @@ final class Controller {
                     self?.show(.working(done), file: id)
                 }
             }
-            let text = self.finisher.finish(heard.text, destination: Destination(), vocabulary: self.model.vocabulary,
-                                            preferences: self.model.preferences)
+            let text = self.finisher.finish(heard.text, language: heard.language, destination: Destination(),
+                                            vocabulary: self.model.vocabulary, preferences: self.model.preferences)
             guard text.contains(where: { !$0.isWhitespace }) else { return self.show(.failed("No words heard"), file: id) }
             let record = TranscriptRecord(text: text, heard: heard.text, source: .file, place: url.lastPathComponent, language: heard.language,
                                           audioSeconds: Double(samples.count) / 16_000, latencyMilliseconds: (ContinuousClock.now - began).milliseconds)

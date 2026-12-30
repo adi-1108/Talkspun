@@ -8,7 +8,7 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
     private let model: CleanupModel
     private let lock = NSLock()
     /// The rules of the last vocabulary. Compiling them again for every dictation would take longer than all other steps.
-    private var compiled: (entries: [VocabularyEntry], rules: VocabularyRules)?
+    private(set) var compiled: (entries: [VocabularyEntry], rules: VocabularyRules)?
 
     public convenience init() { self.init(model: CleanupModel()) }
 
@@ -20,13 +20,19 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
         preferences.cleanup = true
         preferences.spokenSymbols = true
         // Compiles the patterns and reads the emoji names, so the first real dictation does not wait for them.
-        _ = self.finish("literal comma slash fire emoji one euro one cent one parameter one token per second",
-                        destination: Destination(appName: "slack"), vocabulary: [], preferences: preferences)
+        _ = self.finish("literal comma slash fire emoji one euro one cent one parameter one token per second", language: "en",
+                        destination: Destination(appName: "slack"), rules: VocabularyRules([]), preferences: preferences)
     }
 
-    public func finish(_ heard: String, destination: Destination, vocabulary: [VocabularyEntry], preferences: Preferences) -> String {
-        let rules = self.rules(for: vocabulary)
-        let cleans = preferences.cleanup && English.isLikely(heard)
+    public func finish(_ heard: String, language: String?, destination: Destination, vocabulary: [VocabularyEntry],
+                       preferences: Preferences) -> String {
+        self.finish(heard, language: language, destination: destination, rules: self.rules(for: vocabulary), preferences: preferences)
+    }
+
+    private func finish(_ heard: String, language: String?, destination: Destination, rules: VocabularyRules,
+                        preferences: Preferences) -> String {
+        // Cleanup knows English only. "Er" and "um" are real words in German, Dutch and Portuguese.
+        let cleans = preferences.cleanup && (language ?? "en") == "en" && English.isLikely(heard)
         var text = cleans ? Asides.remove(from: Fillers.remove(from: heard)) : heard
         let opening: VocabularyRules.Rule?
         (text, opening) = rules.apply(to: text)

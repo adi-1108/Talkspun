@@ -93,7 +93,7 @@ struct CLI {
                 let samples = try await AudioFile.samples(of: URL(fileURLWithPath: name))
                 let start = ContinuousClock.now
                 let result = try await speech.transcribe(samples)
-                let text = finisher?.apply(to: result.text) ?? result.text
+                let text = finisher?.apply(to: result) ?? result.text
                 let time = (ContinuousClock.now - start).milliseconds
                 if options.json {
                     try self.write(Transcript(file: name, text: text, heard: finisher == nil ? nil : result.text, words: result.words,
@@ -145,8 +145,8 @@ struct Cleanup {
 
     init() { self.finisher.warmUp() }
 
-    func apply(to heard: String) -> String {
-        self.finisher.finish(heard, destination: Destination(), vocabulary: [], preferences: self.preferences)
+    func apply(to heard: RecognizedSpeech) -> String {
+        self.finisher.finish(heard.text, language: heard.language, destination: Destination(), vocabulary: [], preferences: self.preferences)
     }
 }
 
