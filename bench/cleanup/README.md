@@ -12,7 +12,7 @@ The script compiles the text layer of this repository into `.build/bench-cleanup
 - **all words right**: notes without a single wrong word, and how many of these also have the right punctuation.
 - **time per note**: median, 95th and 99th percentile over five rounds.
 
-"3", "three", "$3" and "3 dollars" count as the same, because Liltpad's number style differs from the references on purpose.
+"3", "three", "$3" and "3 dollars" count as the same, because Talkspun's number style differs from the references on purpose.
 
 Results on a Mac with an M5 Pro that was busy with other work, December 31, 2026:
 

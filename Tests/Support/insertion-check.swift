@@ -5,7 +5,7 @@
 // because the text field here pastes from a private one.
 import AppKit
 import IOKit.hidsystem
-import LiltpadModel
+import TalkspunModel
 
 @MainActor private final class Field: NSTextView {
     var board: NSPasteboard?
@@ -22,7 +22,7 @@ import LiltpadModel
 }
 
 @main @MainActor private struct InsertionCheck {
-    static let board = NSPasteboard(name: .init("liltpad.insertion-check.\(UUID().uuidString)"))
+    static let board = NSPasteboard(name: .init("talkspun.insertion-check.\(UUID().uuidString)"))
     static let field = Field(frame: NSRect(x: 0, y: 0, width: 420, height: 120))
     static let window = NSWindow(contentRect: field.frame, styleMask: [.titled], backing: .buffered, defer: false)
     static var before: NSRunningApplication?
@@ -61,7 +61,7 @@ import LiltpadModel
         self.field.isAutomaticSpellingCorrectionEnabled = false
         self.field.string = "Before the cursor. "
         self.window.isReleasedWhenClosed = false
-        self.window.title = "Liltpad insertion check"
+        self.window.title = "Talkspun insertion check"
         self.window.contentView = self.field
         self.window.center()
         self.window.makeKeyAndOrderFront(nil)
@@ -80,7 +80,7 @@ import LiltpadModel
         }
         let destination = await inserter.currentDestination()
         guard destination.processID == getpid() else { return self.check("finds this app", false) }
-        self.check("finds the window", destination.windowTitle == "Liltpad insertion check")
+        self.check("finds the window", destination.windowTitle == "Talkspun insertion check")
         self.check("reads the text before the cursor", destination.precedingText == "Before the cursor. ")
 
         await self.time("paste") {

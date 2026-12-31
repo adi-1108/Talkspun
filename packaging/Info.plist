@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.adi-1108.Liltpad</string>
+	<string>io.github.adi-1108.Talkspun</string>
 	<key>CFBundleName</key>
-	<string>Liltpad</string>
+	<string>Talkspun</string>
 	<key>CFBundleDisplayName</key>
-	<string>Liltpad</string>
+	<string>Talkspun</string>
 	<key>CFBundleExecutable</key>
-	<string>Liltpad</string>
+	<string>Talkspun</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
@@ -25,7 +25,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<!-- Without this, macOS keeps the large buffers of every decode for reuse, up to 200 MB of them, and counts them as
-	     Liltpad's. Decoding takes the same time either way. -->
+	     Talkspun's. Decoding takes the same time either way. -->
 	<key>LSEnvironment</key>
 	<dict>
 		<key>MallocLargeCache</key>
@@ -34,8 +34,8 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Liltpad turns your voice into text on this Mac. Audio is never saved or sent anywhere.</string>
+	<string>Talkspun turns your voice into text on this Mac. Audio is never saved or sent anywhere.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>GPL-3.0. Liltpad contributors.</string>
+	<string>GPL-3.0. Talkspun contributors.</string>
 </dict>
 </plist>

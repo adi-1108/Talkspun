@@ -10,8 +10,8 @@ cd "$(dirname "$0")/../.."
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 common="-swift-version 5 -target $(uname -m)-apple-macos15.0"
-swiftc $common -parse-as-library -module-name LiltpadModel -emit-module -emit-module-path "$build/LiltpadModel.swiftmodule" \
-    -emit-library -static -o "$build/libLiltpadModel.a" Sources/LiltpadModel/*.swift
-swiftc $common -parse-as-library -module-name InsertionCheck -I "$build" -L "$build" -lLiltpadModel -o "$build/check" \
-    Sources/LiltpadCore/System/*.swift Tests/Support/insertion-check.swift
+swiftc $common -parse-as-library -module-name TalkspunModel -emit-module -emit-module-path "$build/TalkspunModel.swiftmodule" \
+    -emit-library -static -o "$build/libTalkspunModel.a" Sources/TalkspunModel/*.swift
+swiftc $common -parse-as-library -module-name InsertionCheck -I "$build" -L "$build" -lTalkspunModel -o "$build/check" \
+    Sources/TalkspunCore/System/*.swift Tests/Support/insertion-check.swift
 "$build/check"

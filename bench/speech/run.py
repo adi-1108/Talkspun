@@ -3,11 +3,11 @@
 # ///
 """Runs every system over the test sets. Raw output goes to bench/runs, score.py turns it into numbers.
 
-    uv run bench/speech/run.py accuracy [--set test-clean ...] [--system liltpad ...]   resumes where it stopped
+    uv run bench/speech/run.py accuracy [--set test-clean ...] [--system talkspun ...]   resumes where it stopped
     uv run bench/speech/run.py memory                                                   peak memory by length of the clip
     uv run bench/speech/run.py latency                                                  the wait after speaking, on a quiet Mac
 
-Build with build.sh first. Liltpad's language packs are expected in bench/data/packs.
+Build with build.sh first. Talkspun's language packs are expected in bench/data/packs.
 """
 import argparse
 import json
@@ -26,8 +26,8 @@ READ, TALK, HINDI = ["test-clean", "test-other"], ["conversation"], ["fleurs-hi"
 QUIET = 4.0  # A one-minute load average above this makes timings provisional.
 
 
-def liltpad(packs: str) -> dict:
-    """`liltpad-cli bench`: the app's own speech and text code, over a whole folder."""
+def talkspun(packs: str) -> dict:
+    """`talkspun-cli bench`: the app's own speech and text code, over a whole folder."""
     return {"packs": packs}
 
 
@@ -36,9 +36,9 @@ def whisper(model: str, language: str = "en", beam: int = 5) -> dict:
 
 
 SYSTEMS = {  # name: (how to start it, sets it runs on)
-    "liltpad": (liltpad("en-ru-uk"), READ + TALK),
-    "liltpad-hindi": (liltpad("hi-mr-ur"), HINDI),
-    "liltpad-2packs": (liltpad("en-ru-uk,hi-mr-ur"), READ + HINDI),
+    "talkspun": (talkspun("en-ru-uk"), READ + TALK),
+    "talkspun-hindi": (talkspun("hi-mr-ur"), HINDI),
+    "talkspun-2packs": (talkspun("en-ru-uk,hi-mr-ur"), READ + HINDI),
     "whisper-tiny.en": (whisper("tiny.en"), READ + TALK),
     "whisper-base.en": (whisper("base.en"), READ + TALK),
     "whisper-small.en": (whisper("small.en"), READ + TALK),
@@ -54,9 +54,9 @@ SYSTEMS = {  # name: (how to start it, sets it runs on)
     "apple": ({"command": [RUNS / "bin/apple", "en_US"]}, READ + TALK),
 }
 APP = {"MallocLargeCache": "0"}  # The app starts with this, see packaging/Info.plist.
-WAIT = {  # What the latency run compares. Only Liltpad works while the speaker is still talking.
-    "liltpad-live": {"command": [RUNS / "bin/liltpad", "live"], "env": APP},
-    "liltpad-whole": {"command": [RUNS / "bin/liltpad", "whole"], "env": APP},
+WAIT = {  # What the latency run compares. Only Talkspun works while the speaker is still talking.
+    "talkspun-live": {"command": [RUNS / "bin/talkspun", "live"], "env": APP},
+    "talkspun-whole": {"command": [RUNS / "bin/talkspun", "whole"], "env": APP},
     **{name: spec for name, (spec, sets) in SYSTEMS.items() if name.startswith("whisper") and "test-clean" in sets},
     "apple": SYSTEMS["apple"][0],
 }
@@ -98,9 +98,9 @@ def save(row: dict, out) -> None:
 
 
 def run_folder(packs: str, which: str, path: Path) -> None:
-    """A whole folder with `liltpad-cli bench --clean`. macOS reports the peak memory when the process ends."""
+    """A whole folder with `talkspun-cli bench --clean`. macOS reports the peak memory when the process ends."""
     part = path.with_suffix(".part")
-    command = ["/usr/bin/time", "-l", RUNS / "bin/liltpad-cli", "bench", "--clean", "--models", DATA / "packs", "--packs", packs,
+    command = ["/usr/bin/time", "-l", RUNS / "bin/talkspun-cli", "bench", "--clean", "--models", DATA / "packs", "--packs", packs,
                DATA / "wav" / which]
     with part.open("w") as out, subprocess.Popen([str(c) for c in command], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         for line in process.stdout:
@@ -169,7 +169,7 @@ def latency(count: int) -> None:
 def memory(names: list[str], rounds: int = 3) -> None:
     """Peak memory of a fresh process after clips of about 5, then 15, then 30 seconds. The highest of three runs counts.
 
-    Runs agree closely, but with Liltpad the clip matters too: it cuts long speech at pauses, and longer pieces cost more.
+    Runs agree closely, but with Talkspun the clip matters too: it cuts long speech at pauses, and longer pieces cost more.
     """
     clips, path = manifest("test-clean"), RUNS / "memory.json"
     rows = {row["system"]: row for row in json.loads(path.read_text())} if path.exists() else {}

@@ -1,7 +1,7 @@
 # TinyASR, prebuilt
 
 [tinyasr](https://github.com/dkaraush/tinyasr) by Denis Karaush (Telegram) turns speech into text on the device, with small
-quantized models for 73 languages. Liltpad uses its C API as a static library for Apple silicon, in
+quantized models for 73 languages. Talkspun uses its C API as a static library for Apple silicon, in
 `Artifacts/TinyASR.xcframework`. The Swift package around it only makes the headers importable as `TinyASRBridge`.
 
 Built from commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84` (2026-12-29, library version 10), unchanged. To build it yourself,

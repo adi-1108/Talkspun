@@ -26,6 +26,6 @@ jobs:
         run: scripts/build.sh
       - uses: actions/upload-artifact@v5
         with:
-          name: Liltpad
-          path: build/Liltpad.app
+          name: Talkspun
+          path: build/Talkspun.app
           if-no-files-found: error

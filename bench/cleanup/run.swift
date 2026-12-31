@@ -1,5 +1,5 @@
 import Foundation
-import LiltpadModel
+import TalkspunModel
 
 // Reads one note per line and prints "microseconds <tab> finished text", with the app's standard settings.
 

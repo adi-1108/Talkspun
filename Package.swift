@@ -5,48 +5,48 @@ let core: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 let main: [SwiftSetting] = [.swiftLanguageMode(.v5), .defaultIsolation(MainActor.self)]
 
 let package = Package(
-    name: "Liltpad",
+    name: "Talkspun",
     platforms: [.macOS("15.0")],
     products: [
-        .executable(name: "Liltpad", targets: ["Liltpad"]),
-        .executable(name: "liltpad-cli", targets: ["LiltpadCLI"]),
-        .executable(name: "LiltpadPreview", targets: ["LiltpadPreview"]),
+        .executable(name: "Talkspun", targets: ["Talkspun"]),
+        .executable(name: "talkspun-cli", targets: ["TalkspunCLI"]),
+        .executable(name: "TalkspunPreview", targets: ["TalkspunPreview"]),
     ],
     dependencies: [
         .package(path: "Vendor/TinyASR"),
     ],
     targets: [
         // Plain value types and the contracts between the layers. Depends on nothing.
-        .target(name: "LiltpadModel", swiftSettings: core),
+        .target(name: "TalkspunModel", swiftSettings: core),
         // The 167 KB cleanup model's engine, in C++. No dependencies outside Accelerate.
         .target(
-            name: "LiltpadStudent",
+            name: "TalkspunStudent",
             cxxSettings: [.unsafeFlags(["-std=c++20", "-O3"])],
             linkerSettings: [.linkedFramework("Accelerate")]
         ),
         // Audio, speech, text, storage and system integration. No UI.
         .target(
-            name: "LiltpadCore",
+            name: "TalkspunCore",
             dependencies: [
-                "LiltpadModel", "LiltpadStudent",
+                "TalkspunModel", "TalkspunStudent",
                 .product(name: "TinyASRBridge", package: "TinyASR"),
             ],
             resources: [.process("Resources")],
             swiftSettings: core,
             linkerSettings: [.linkedLibrary("sqlite3"), .linkedLibrary("z")]
         ),
-        // Every view. Knows only LiltpadModel, so it builds in seconds and runs on demo data.
-        .target(name: "LiltpadUI", dependencies: ["LiltpadModel"], swiftSettings: main),
-        .executableTarget(name: "LiltpadPreview", dependencies: ["LiltpadUI", "LiltpadModel"], swiftSettings: main),
+        // Every view. Knows only TalkspunModel, so it builds in seconds and runs on demo data.
+        .target(name: "TalkspunUI", dependencies: ["TalkspunModel"], swiftSettings: main),
+        .executableTarget(name: "TalkspunPreview", dependencies: ["TalkspunUI", "TalkspunModel"], swiftSettings: main),
         // The app: wires Core to UI.
         .executableTarget(
-            name: "Liltpad",
-            dependencies: ["LiltpadCore", "LiltpadUI", "LiltpadModel"],
+            name: "Talkspun",
+            dependencies: ["TalkspunCore", "TalkspunUI", "TalkspunModel"],
             swiftSettings: main
         ),
-        .executableTarget(name: "LiltpadCLI", dependencies: ["LiltpadCore", "LiltpadModel"], swiftSettings: core),
-        .testTarget(name: "LiltpadTests", dependencies: ["Liltpad", "LiltpadUI", "LiltpadModel"], swiftSettings: main),
-        .testTarget(name: "LiltpadCoreTests", dependencies: ["LiltpadCore", "LiltpadModel"], exclude: ["Fixtures"], swiftSettings: core),
+        .executableTarget(name: "TalkspunCLI", dependencies: ["TalkspunCore", "TalkspunModel"], swiftSettings: core),
+        .testTarget(name: "TalkspunTests", dependencies: ["Talkspun", "TalkspunUI", "TalkspunModel"], swiftSettings: main),
+        .testTarget(name: "TalkspunCoreTests", dependencies: ["TalkspunCore", "TalkspunModel"], exclude: ["Fixtures"], swiftSettings: core),
     ],
     cxxLanguageStandard: .cxx20
 )

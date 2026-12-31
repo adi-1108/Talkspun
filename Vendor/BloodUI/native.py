@@ -21,7 +21,7 @@ for role in ['Default','Secondary','Ghost','Outline']:
     assert 'ButtonVariant' in button
     lines.append('    static let '+role.lower()+'Role: (bg: Ink, fg: Ink, border: CGFloat) = (.'+fields[0]+', .'+fields[1]+', '+number('border_w: ',block)+')')
 lines.extend(['    enum Ink { case primary, primary_foreground, secondary, secondary_foreground, clear, foreground }','}'])
-out = base.parents[1]/'Sources/LiltpadUI/BloodTokens.swift'
+out = base.parents[1]/'Sources/TalkspunUI/BloodTokens.swift'
 text = '\n'.join(lines)+'\n'
 if not out.exists() or out.read_text()!=text:
     out.write_text(text)

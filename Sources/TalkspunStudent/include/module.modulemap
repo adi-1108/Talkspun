@@ -1,0 +1,5 @@
+module TalkspunStudent {
+    header "engine.h"
+    header "negation.h"
+    export *
+}

@@ -1,5 +1,0 @@
-module LiltpadStudent {
-    header "engine.h"
-    header "negation.h"
-    export *
-}

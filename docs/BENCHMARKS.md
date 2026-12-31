@@ -1,14 +1,14 @@
 # Benchmarks
 
-Liltpad is small and quick, and it mishears more than the big models do. This page shows how much, on public recordings
+Talkspun is small and quick, and it mishears more than the big models do. This page shows how much, on public recordings
 of real people, with everything you need to [check it yourself](../bench/speech/README.md).
 
 In short:
 
-- **English:** Liltpad makes fewer mistakes than Whisper tiny.en. Against base.en, a model three times its size, it is a
+- **English:** Talkspun makes fewer mistakes than Whisper tiny.en. Against base.en, a model three times its size, it is a
   little worse on clear speech and better on speech that is hard to understand. Whisper small.en, Whisper large-v3-turbo
   and Apple's transcriber are clearly more accurate.
-- **Hindi:** Liltpad makes far fewer mistakes than the Whisper models we tried.
+- **Hindi:** Talkspun makes far fewer mistakes than the Whisper models we tried.
 - **Size:** 46 MB for English. The Whisper models take 78 to 574 MB.
 - **Wait:** the text is ready 58 ms after you stop talking (median). It works while you talk, the others here did not. Even
   starting at the end like them it takes 71 ms. Whisper tiny.en in its fast setting is quicker then, with 53 ms.
@@ -25,8 +25,8 @@ Of 100 words, how many are wrong, missing or extra? Lower is better.
 <!-- english -->
 | Word errors (95% interval) | Clear reading | Harder reading | Conversation |
 |---|---:|---:|---:|
-| **Liltpad**, as it writes | 4.2% (3.7 to 4.7) | 8.6% (7.4 to 10.1) | 11.2% (10.4 to 12.1) |
-| Liltpad, words as heard | 4.1% (3.6 to 4.7) | 8.6% (7.4 to 10.0) | 9.2% (8.5 to 10.0) |
+| **Talkspun**, as it writes | 4.2% (3.7 to 4.7) | 8.6% (7.4 to 10.1) | 11.2% (10.4 to 12.1) |
+| Talkspun, words as heard | 4.1% (3.6 to 4.7) | 8.6% (7.4 to 10.0) | 9.2% (8.5 to 10.0) |
 | Whisper tiny.en | 5.2% (4.6 to 5.9) | 12.9% (11.1 to 15.1) | 10.0% (9.2 to 10.7) |
 | Whisper base.en | 3.8% (3.4 to 4.3) | 9.6% (8.2 to 11.2) | 8.6% (7.8 to 9.3) |
 | Whisper small.en | 2.9% (2.5 to 3.3) | 6.6% (5.6 to 7.7) | 7.6% (6.9 to 8.3) |
@@ -43,14 +43,14 @@ looks bad here, because this table expects every "you know" to be written down. 
 ### Without the fillers
 
 The conversation recordings also come with a second text, where people took out "um", "you know" and restarts. That is what
-Liltpad tries to write, and the others do not try. Its gap to Whisper large-v3-turbo here is too small to call. All other
-gaps to Liltpad in these two tables are larger than chance explains.
+Talkspun tries to write, and the others do not try. Its gap to Whisper large-v3-turbo here is too small to call. All other
+gaps to Talkspun in these two tables are larger than chance explains.
 
 <!-- tidy -->
 | Conversation, against the text without fillers | Word errors | Extra words |
 |---|---:|---:|
-| **Liltpad**, as it writes | 9.6% (8.8 to 10.5) | 501 |
-| Liltpad, words as heard | 11.9% (10.9 to 12.9) | 736 |
+| **Talkspun**, as it writes | 9.6% (8.8 to 10.5) | 501 |
+| Talkspun, words as heard | 11.9% (10.9 to 12.9) | 736 |
 | Whisper tiny.en | 14.3% (13.3 to 15.4) | 879 |
 | Whisper base.en | 11.9% (10.9 to 13.0) | 801 |
 | Whisper small.en | 11.3% (10.3 to 12.4) | 816 |
@@ -84,15 +84,15 @@ for everyone, so we show wrong letters too.
 <!-- hindi -->
 | Hindi (95% interval) | Word errors | Letter errors |
 |---|---:|---:|
-| **Liltpad**, Hindi pack | 12.1% (11.1 to 13.3) | 7.9% |
-| Liltpad, English and Hindi packs | 12.7% (11.5 to 14.0) | 8.5% |
+| **Talkspun**, Hindi pack | 12.1% (11.1 to 13.3) | 7.9% |
+| Talkspun, English and Hindi packs | 12.7% (11.5 to 14.0) | 8.5% |
 | Whisper small | 54.6% (52.8 to 56.4) | 26.0% |
 | Whisper large-v3-turbo q5 | 31.3% (29.6 to 33.2) | 13.4% |
 <!-- end -->
 
 Whisper base is missing: it wrote most sentences in Urdu or Latin letters, so its score would say little. Apple's
 transcriber supports Hindi, but its model was not on this Mac, so we did not measure it. With the English and Hindi packs
-both on, Liltpad has to guess the language first. It picked the wrong pack in 5 of 418 Hindi clips and 7 of 5,559 English ones.
+both on, Talkspun has to guess the language first. It picked the wrong pack in 5 of 418 Hindi clips and 7 of 5,559 English ones.
 
 ## The wait after you stop talking
 
@@ -101,8 +101,8 @@ both on, Liltpad has to guess the language first. It picked the wrong pack in 5 
 <!-- wait -->
 | From the end of speech to the text | Median (95% interval) | 95th percentile | Speed |
 |---|---:|---:|---:|
-| **Liltpad**, works while you talk | 58 ms (50 to 64) | 128 ms | with the speaker |
-| Liltpad, starts when you stop | 71 ms (65 to 80) | 136 ms | 82x |
+| **Talkspun**, works while you talk | 58 ms (50 to 64) | 128 ms | with the speaker |
+| Talkspun, starts when you stop | 71 ms (65 to 80) | 136 ms | 82x |
 | Apple SpeechTranscriber | 122 ms (112 to 133) | 251 ms | 47x |
 | Whisper tiny.en | 78 ms (72 to 86) | 146 ms | 74x |
 | Whisper base.en | 107 ms (95 to 117) | 177 ms | 57x |
@@ -117,11 +117,11 @@ During 37 of the 150 clips the Mac was busier than we wanted (load average above
 Without those clips no median moves by more than 5 ms.
 <!-- end -->
 
-**These do not start at the same moment.** Liltpad works while you talk, so little is left to do when you stop. The other
+**These do not start at the same moment.** Talkspun works while you talk, so little is left to do when you stop. The other
 systems got the whole recording at the end, as a simple dictation app would do it. The row "starts when you stop" treats
-Liltpad the same way. Whisper and Apple's transcriber can also work on speech as it comes in. We did not measure that.
+Talkspun the same way. Whisper and Apple's transcriber can also work on speech as it comes in. We did not measure that.
 
-Liltpad's time includes cleanup. No row includes pasting the text into another app. "Greedy" is a faster setting of
+Talkspun's time includes cleanup. No row includes pasting the text into another app. "Greedy" is a faster setting of
 whisper.cpp. Its normal setting is the row without that word. On clear reading, greedy raises the word errors of tiny.en
 from 5.2% to 5.7%, of base.en from 3.8% to 4.0% and of small.en by less than 0.1 points. It changes nothing for turbo.
 
@@ -130,8 +130,8 @@ from 5.2% to 5.7%, of base.en from 3.8% to 4.0% and of small.en by less than 0.1
 <!-- memory -->
 | Peak memory after clips of | 5 s | 15 s | 30 s |
 |---|---:|---:|---:|
-| **Liltpad**, works while you talk | 71 MB | 119 MB | 189 MB |
-| Liltpad, starts when you stop | 75 MB | 121 MB | 185 MB |
+| **Talkspun**, works while you talk | 71 MB | 119 MB | 189 MB |
+| Talkspun, starts when you stop | 75 MB | 121 MB | 185 MB |
 | Whisper tiny.en | 280 MB | 286 MB | 298 MB |
 | Whisper base.en | 396 MB | 401 MB | 429 MB |
 | Whisper small.en | 894 MB | 896 MB | 915 MB |
@@ -140,17 +140,17 @@ from 5.2% to 5.7%, of base.en from 3.8% to 4.0% and of small.en by less than 0.1
 <!-- end -->
 
 This is the highest "memory footprint" in three runs, each with a fresh process and nine clips. It is the number Activity
-Monitor shows. For Apple it includes the system process that does the work. The Liltpad rows are the speech and text engine
+Monitor shows. For Apple it includes the system process that does the work. The Talkspun rows are the speech and text engine
 without the app's windows.
 
-The Liltpad app starts with the macOS setting `MallocLargeCache=0`, and so did these rows. It tells macOS to take freed memory
-back at once instead of keeping it for later, and it cuts Liltpad's peak to between a third and 60% at the same speed. Any app can do
+The Talkspun app starts with the macOS setting `MallocLargeCache=0`, and so did these rows. It tells macOS to take freed memory
+back at once instead of keeping it for later, and it cuts Talkspun's peak to between a third and 60% at the same speed. Any app can do
 that: with it, Whisper base.en falls from 399 to 329 MB. Our command line tool does not set it. Over all of LibriSpeech, with
 clips of up to 35 seconds, it peaked at 596 MB and Whisper base.en at 447 MB, both without the setting.
 
 ## How we measured
 
-**Systems.** Liltpad with the app's own code and the pack `en-ru-uk` or `hi-mr-ur`. whisper.cpp 1.9.4 on the GPU with the
+**Systems.** Talkspun with the app's own code and the pack `en-ru-uk` or `hi-mr-ur`. whisper.cpp 1.9.4 on the GPU with the
 settings its command line tool starts with (beam 5, best of 5), and told the language. Apple's SpeechTranscriber with the
 `transcription` preset for US English. We did not test closed apps, so we say nothing about them.
 
@@ -160,14 +160,14 @@ which evens out case, punctuation, spelling and numbers and drops "um" and "uh".
 and joiners.
 
 **One change to that normalizer.** It turns a closing "..." into a word of its own, a lone ".", and counts it as a mistake.
-We drop such dots, for every system. This helps Liltpad's words as heard most, because the model likes to end on "...". The
-text Liltpad writes has almost none, so its score hardly moves:
+We drop such dots, for every system. This helps Talkspun's words as heard most, because the model likes to end on "...". The
+text Talkspun writes has almost none, so its score hardly moves:
 
 <!-- normalizer -->
 | Ours / unchanged normalizer | Clear reading | Harder reading | Conversation |
 |---|---:|---:|---:|
-| **Liltpad**, as it writes | 4.17% / 4.17% | 8.61% / 8.62% | 11.24% / 11.33% |
-| Liltpad, words as heard | 4.14% / 5.22% | 8.57% / 9.70% | 9.24% / 10.98% |
+| **Talkspun**, as it writes | 4.17% / 4.17% | 8.61% / 8.62% | 11.24% / 11.33% |
+| Talkspun, words as heard | 4.14% / 5.22% | 8.57% / 9.70% | 9.24% / 10.98% |
 | Whisper tiny.en | 5.24% / 5.25% | 12.94% / 12.95% | 9.96% / 10.03% |
 | Whisper base.en | 3.83% / 3.85% | 9.60% / 9.63% | 8.55% / 8.64% |
 | Whisper small.en | 2.87% / 2.88% | 6.57% / 6.59% | 7.63% / 7.69% |

@@ -97,12 +97,12 @@ def rate(rows: list[tuple[int, int, int, int]], draws: Draws) -> tuple[dict, np.
 
 
 def runs(which: str) -> dict[str, tuple[Path, str]]:
-    """{system: (file, field with its text)}. Liltpad counts twice: the words as heard, and after cleanup."""
+    """{system: (file, field with its text)}. Talkspun counts twice: the words as heard, and after cleanup."""
     found = {}
     for path in sorted((RUNS / "accuracy" / which).glob("*.jsonl")):
         found[path.stem] = (path, "text")
-        if path.stem == "liltpad":
-            found["liltpad-cleanup"] = (path, "cleaned")
+        if path.stem == "talkspun":
+            found["talkspun-cleanup"] = (path, "cleaned")
     return found
 
 
@@ -132,7 +132,7 @@ def accuracy() -> list[dict]:
                 row["wrong_pack"] = sum(r["pack"] != right for r in heard.values())
             scored[system] = (row, drawn)
         for system, (row, drawn) in scored.items():
-            base = "liltpad-hindi" if which == "fleurs-hi" else "liltpad" if "2packs" in system else "liltpad-cleanup"
+            base = "talkspun-hindi" if which == "fleurs-hi" else "talkspun" if "2packs" in system else "talkspun-cleanup"
             if base in scored and base != system:
                 row["compared_with"] = base
                 row["difference"] = round(row["wer"] - scored[base][0]["wer"], 3)
@@ -151,7 +151,7 @@ def latency() -> list[dict]:
         out.append({"system": system, "clips": len(ms), "median_ms": round(float(np.median(ms)), 1),
                     "median_ci95": [round(float(v), 1) for v in np.percentile(medians, [2.5, 97.5])],
                     "p95_ms": round(float(np.percentile(ms, 95)), 1), "max_ms": round(float(ms.max()), 1),
-                    "times_real_time": None if system == "liltpad-live" else round(sum(r["seconds"] for r in rows) / ms.sum() * 1000, 1),
+                    "times_real_time": None if system == "talkspun-live" else round(sum(r["seconds"] for r in rows) / ms.sum() * 1000, 1),
                     "peak_mb": max(row["peak_mb"] for row in rows),
                     "load_median": float(np.median([row["load"] for row in rows])), "load_max": max(row["load"] for row in rows),
                     "busy_clips": len(busy),
@@ -163,7 +163,7 @@ def cleanup() -> list[dict]:
     """The same transcripts before and after cleanup, with three ways to compare words."""
     out = []
     for which, field in [("test-clean", "text"), ("test-other", "text"), ("conversation", "text"), ("conversation", "text_clean")]:
-        path, clips = RUNS / "accuracy" / which / "liltpad.jsonl", read(DATA / f"{which}.jsonl")
+        path, clips = RUNS / "accuracy" / which / "talkspun.jsonl", read(DATA / f"{which}.jsonl")
         if not path.exists() or len(rows := {r["id"]: r for r in read(path)}) != len(clips):
             continue
         heard, cleaned = ([rows[clip["id"]][f] for clip in clips] for f in ("text", "cleaned"))

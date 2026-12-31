@@ -87,7 +87,7 @@ def write(name: str, clips: list[dict]) -> None:
             row = {"id": clip["id"], "wav": str(target.relative_to(DATA)), "seconds": round(length, 3), "group": clip["group"]}
             row |= {k: v for k, v in clip.items() if k.startswith("text")}
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
-    # The list that `liltpad-cli bench` reads.
+    # The list that `talkspun-cli bench` reads.
     (DATA / "wav" / name / "clips.tsv").write_text("".join(f"{t.name}\t{' '.join(c['text'].split())}\n" for c, t in zip(clips, targets)))
     print(f"{name}: {len(clips)} clips, {sum(seconds) / 3600:.2f} h, {len({c['group'] for c in clips})} groups")
 
@@ -114,7 +114,7 @@ def fleurs() -> None:
 def conversation() -> None:
     """500 clips of DisfluencySpeech with fillers. `text` is every word said, `text_clean` has fillers and restarts removed.
 
-    They come from the training split on purpose: Liltpad's cleanup rules were tuned on clips of the test and validation splits.
+    They come from the training split on purpose: Talkspun's cleanup rules were tuned on clips of the test and validation splits.
     """
     import pyarrow.parquet as pq
     root = DATA / "raw/conversation"

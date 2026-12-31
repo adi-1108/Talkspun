@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measures Liltpad's cleanup on written notes. Needs Python 3.10+ and the Command Line Tools, nothing else.
+"""Measures Talkspun's cleanup on written notes. Needs Python 3.10+ and the Command Line Tools, nothing else.
 
     python3 bench/cleanup/run.py                      the two note sets of this folder
     python3 bench/cleanup/run.py --show 20            also prints the first 20 notes that came out differently
@@ -23,22 +23,22 @@ CURRENCIES = {"$": "dollar", "€": "euro", "£": "pound"}
 def build() -> Path:
     """Compiles only the text layer, so the benchmark does not need the app or the speech models."""
     sources, program = ROOT / "Sources", BUILD / "cleanup"
-    bundle = BUILD / "Liltpad_LiltpadCore.bundle"
+    bundle = BUILD / "Talkspun_TalkspunCore.bundle"
     bundle.mkdir(parents=True, exist_ok=True)
     for name in ("student.bin", "spoken-emoji.json"):
-        (bundle / name).write_bytes((sources / "LiltpadCore/Resources" / name).read_bytes())
+        (bundle / name).write_bytes((sources / "TalkspunCore/Resources" / name).read_bytes())
     # swiftc wants top-level code in a file of this name.
     (BUILD / "main.swift").write_text((HERE / "run.swift").read_text())
-    include, model = sources / "LiltpadStudent/include", sources / "LiltpadModel"
+    include, model = sources / "TalkspunStudent/include", sources / "TalkspunModel"
     swift = ["swiftc", "-O", "-wmo", "-swift-version", "5"]
 
     def run(*command):
         subprocess.run([str(part) for part in command], check=True, cwd=BUILD)
 
-    run(*swift, "-parse-as-library", "-module-name", "LiltpadModel", "-emit-module", "-emit-object", *model.glob("*.swift"), "-o", "model.o")
+    run(*swift, "-parse-as-library", "-module-name", "TalkspunModel", "-emit-module", "-emit-object", *model.glob("*.swift"), "-o", "model.o")
     for source in ("engine", "negation"):
-        run("clang++", "-std=c++20", "-O3", "-I", include, "-c", sources / f"LiltpadStudent/{source}.cpp", "-o", f"{source}.o")
-    run(*swift, "-module-name", "CleanupBench", "-I", ".", "-I", include, *(sources / "LiltpadCore/Text").glob("*.swift"), "main.swift",
+        run("clang++", "-std=c++20", "-O3", "-I", include, "-c", sources / f"TalkspunStudent/{source}.cpp", "-o", f"{source}.o")
+    run(*swift, "-module-name", "CleanupBench", "-I", ".", "-I", include, *(sources / "TalkspunCore/Text").glob("*.swift"), "main.swift",
         "model.o", "engine.o", "negation.o", "-lc++", "-framework", "Accelerate", "-o", program)
     return program
 

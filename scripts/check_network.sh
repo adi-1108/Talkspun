@@ -1,11 +1,11 @@
 #!/bin/bash
-# Liltpad's privacy promise, checked on every change: only PackStore.swift may use the network,
+# Talkspun's privacy promise, checked on every change: only PackStore.swift may use the network,
 # and only to download language packs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 found=$(grep -rlE 'URLSession|URLRequest|NWConnection|NWListener|CFSocket|CFStream|import Network|\bsocket\(|getaddrinfo|Data\(contentsOf: *URL\(string|WKWebView|curl ' Sources || true)
-if [[ $found != Sources/LiltpadCore/Speech/PackStore.swift ]]; then
-  echo "Network code belongs in Sources/LiltpadCore/Speech/PackStore.swift only. Found in:" >&2
+if [[ $found != Sources/TalkspunCore/Speech/PackStore.swift ]]; then
+  echo "Network code belongs in Sources/TalkspunCore/Speech/PackStore.swift only. Found in:" >&2
   echo "${found:-nowhere}" >&2
   exit 1
 fi

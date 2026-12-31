@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/images/app-icon.png" width="128" alt="Liltpad icon: a coral thread on a dark tile"></p>
+<p align="center"><img src="docs/images/app-icon.png" width="128" alt="Talkspun icon: a coral thread on a dark tile"></p>
 
-<h1 align="center">Liltpad</h1>
+<h1 align="center">Talkspun</h1>
 
 <p align="center"><b>Talk, and it writes.</b><br>Free, open source dictation for the Mac. Your voice never leaves it.</p>
 
-<p align="center"><img src="docs/images/dictate-listening-dark.png" width="820" alt="Liltpad listening: the voice is drawn as a thread and the words appear under it"></p>
+<p align="center"><img src="docs/images/dictate-listening-dark.png" width="820" alt="Talkspun listening: the voice is drawn as a thread and the words appear under it"></p>
 
 Hold a key, say what you want to write, let go. The text lands where your cursor is, in any app.
 
@@ -32,7 +32,7 @@ Hold a key, say what you want to write, let go. The text lands where your cursor
 <!-- readme -->
 |  | Word errors, clear / harder reading | Model on disk | Peak memory, 15 s clip | Languages |
 |---|---:|---:|---:|---:|
-| **Liltpad** | 4.2% / 8.6% | 46 MB | 119 MB | 73, in packs |
+| **Talkspun** | 4.2% / 8.6% | 46 MB | 119 MB | 73, in packs |
 | Whisper tiny.en | 5.2% / 12.9% | 78 MB | 286 MB | 1 |
 | Whisper base.en | 3.8% / 9.6% | 148 MB | 401 MB | 1 |
 | Whisper small.en | 2.9% / 6.6% | 488 MB | 896 MB | 1 |
@@ -41,7 +41,7 @@ Hold a key, say what you want to write, let go. The text lands where your cursor
 <!-- end -->
 
 Of 100 words, how many come out wrong, missing or extra, on 10.7 hours of audiobooks (LibriSpeech), on one M5 Pro Mac.
-Liltpad is the smallest here, not the most accurate. In Hindi it gets 12.1% of the words wrong and Whisper large-v3-turbo 31.3%.
+Talkspun is the smallest here, not the most accurate. In Hindi it gets 12.1% of the words wrong and Whisper large-v3-turbo 31.3%.
 
 [All results, how we measured, the limits](docs/BENCHMARKS.md) and [the commands to repeat it](bench/speech/README.md).
 
@@ -50,11 +50,11 @@ Liltpad is the smallest here, not the most accurate. In Hindi it gets 12.1% of t
 You need a Mac with Apple silicon, macOS 15 or later, and Apple's free Command Line Tools (`xcode-select --install`).
 
 ```sh
-git clone https://github.com/adi-1108/Liltpad && cd Liltpad
+git clone https://github.com/adi-1108/Talkspun && cd Talkspun
 scripts/build.sh --install
 ```
 
-Then open Liltpad. It asks for two permissions, the microphone and Accessibility access for typing into other apps, and
+Then open Talkspun. It asks for two permissions, the microphone and Accessibility access for typing into other apps, and
 downloads your language. The default shortcut is the right Option key: hold it to talk, or tap it once to start and once to stop.
 
 There is no ready-made download yet, because Apple only lets notarized apps open without a warning. Building it yourself
@@ -74,8 +74,8 @@ While you talk in another app, all you see is this:
 ## Use it from the Terminal
 
 ```sh
-swift run -c release liltpad-cli install en-ru-uk
-swift run -c release liltpad-cli transcribe --clean interview.m4a
+swift run -c release talkspun-cli install en-ru-uk
+swift run -c release talkspun-cli transcribe --clean interview.m4a
 ```
 
 ## Contribute
@@ -83,12 +83,12 @@ swift run -c release liltpad-cli transcribe --clean interview.m4a
 Everyone can. You need no Xcode, no developer account and no experience with speech models:
 
 ```sh
-swift run LiltpadPreview   # every screen with demo data, no permissions needed
+swift run TalkspunPreview   # every screen with demo data, no permissions needed
 swift test                 # all tests, no microphone needed
 ```
 
 A sentence that came out wrong is the most useful thing you can send.
-[CONTRIBUTING.md](CONTRIBUTING.md) shows where things are, and [good first issues](https://github.com/adi-1108/Liltpad/labels/good%20first%20issue) are a place to start.
+[CONTRIBUTING.md](CONTRIBUTING.md) shows where things are, and [good first issues](https://github.com/adi-1108/Talkspun/labels/good%20first%20issue) are a place to start.
 
 ## How it works
 
@@ -109,7 +109,7 @@ A sentence that came out wrong is the most useful thing you can send.
 
 ## Thanks
 
-Liltpad began as a fork of [FluidVoice](https://github.com/altic-dev/FluidVoice) and stands on
+Talkspun began as a fork of [FluidVoice](https://github.com/altic-dev/FluidVoice) and stands on
 [TinyASR](https://github.com/dkaraush/tinyasr) by Denis Karaush. [NOTICE.md](NOTICE.md) lists everyone.
 
 [GPL-3.0](LICENSE) · [Privacy](PRIVACY.md) · [Cleanup](docs/CLEANUP.md)

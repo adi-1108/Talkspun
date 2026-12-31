@@ -11,17 +11,17 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 RESULTS, PAGE, README = ROOT / "bench/speech/results", ROOT / "docs/BENCHMARKS.md", ROOT / "README.md"
 QUIET = 4.0  # The same limit as in run.py and score.py.
 NAMES = {
-    "liltpad-cleanup": "**Liltpad**, as it writes", "liltpad": "Liltpad, words as heard", "liltpad-hindi": "**Liltpad**, Hindi pack",
-    "liltpad-2packs": "Liltpad, English and Hindi packs", "liltpad-live": "**Liltpad**, works while you talk",
-    "liltpad-whole": "Liltpad, starts when you stop", "apple": "Apple SpeechTranscriber", "whisper-tiny.en": "Whisper tiny.en",
+    "talkspun-cleanup": "**Talkspun**, as it writes", "talkspun": "Talkspun, words as heard", "talkspun-hindi": "**Talkspun**, Hindi pack",
+    "talkspun-2packs": "Talkspun, English and Hindi packs", "talkspun-live": "**Talkspun**, works while you talk",
+    "talkspun-whole": "Talkspun, starts when you stop", "apple": "Apple SpeechTranscriber", "whisper-tiny.en": "Whisper tiny.en",
     "whisper-base.en": "Whisper base.en", "whisper-small.en": "Whisper small.en", "whisper-large-v3-turbo-q5": "Whisper large-v3-turbo q5",
     "whisper-base-hi": "Whisper base", "whisper-small-hi": "Whisper small", "whisper-large-v3-turbo-q5-hi": "Whisper large-v3-turbo q5",
 }
-ENGLISH = ["liltpad-cleanup", "liltpad", "whisper-tiny.en", "whisper-base.en", "whisper-small.en", "whisper-large-v3-turbo-q5", "apple"]
-# Millions of bytes on disk, from `stat`. Liltpad: English pack 38.3, voice detector 2.2, short-word model 0.8, language guesser 4.4.
-SIZE = {"liltpad-cleanup": "46 MB", "whisper-tiny.en": "78 MB", "whisper-base.en": "148 MB", "whisper-small.en": "488 MB",
+ENGLISH = ["talkspun-cleanup", "talkspun", "whisper-tiny.en", "whisper-base.en", "whisper-small.en", "whisper-large-v3-turbo-q5", "apple"]
+# Millions of bytes on disk, from `stat`. Talkspun: English pack 38.3, voice detector 2.2, short-word model 0.8, language guesser 4.4.
+SIZE = {"talkspun-cleanup": "46 MB", "whisper-tiny.en": "78 MB", "whisper-base.en": "148 MB", "whisper-small.en": "488 MB",
         "whisper-large-v3-turbo-q5": "574 MB", "apple": "368 MB, kept by macOS"}
-LANGUAGES = {"liltpad-cleanup": "73, in packs", "whisper-tiny.en": "1", "whisper-base.en": "1", "whisper-small.en": "1",
+LANGUAGES = {"talkspun-cleanup": "73, in packs", "whisper-tiny.en": "1", "whisper-base.en": "1", "whisper-small.en": "1",
              "whisper-large-v3-turbo-q5": "100", "apple": "24"}
 
 
@@ -54,7 +54,7 @@ def tables() -> dict[str, str]:
                           if (row := wer.get((which, "text", s)))] for s in ENGLISH]
     out["normalizer"] = markdown(["Ours / unchanged normalizer", "Clear reading", "Harder reading", "Conversation"], stock)
     out["hindi"] = markdown(["Hindi (95% interval)", "Word errors", "Letter errors"], [
-        [name(s), cell("fleurs-hi", s), f"{row['cer']:.1f}%"] for s in ("liltpad-hindi", "liltpad-2packs", "whisper-small-hi",  # The page says why base is missing.
+        [name(s), cell("fleurs-hi", s), f"{row['cer']:.1f}%"] for s in ("talkspun-hindi", "talkspun-2packs", "whisper-small-hi",  # The page says why base is missing.
                                                                       "whisper-large-v3-turbo-q5-hi") if (row := wer.get(("fleurs-hi", "text", s)))])
     out["tidy"] = markdown(["Conversation, against the text without fillers", "Word errors", "Extra words"], [
         [name(s), cell("conversation", s, "text_clean"), str(row["insertions"])] for s in ENGLISH if (row := wer.get(("conversation", "text_clean", s)))])
@@ -65,7 +65,7 @@ def tables() -> dict[str, str]:
         for r in load("cleanup") if r["normalizer"] == "as written"])
     out["memory"] = markdown(["Peak memory after clips of", "5 s", "15 s", "30 s"], [
         [name(s)] + [f"{max(row[f'peak_mb_{n}s']):.0f} MB" for n in (5, 15, 30)] for s, row in memory.items() if not s.endswith("greedy")])
-    order = ["liltpad-live", "liltpad-whole", "apple"] + [f"whisper-{m}{g}" for g in ("", "-greedy") for m in ("tiny.en", "base.en", "small.en", "large-v3-turbo-q5")]
+    order = ["talkspun-live", "talkspun-whole", "apple"] + [f"whisper-{m}{g}" for g in ("", "-greedy") for m in ("tiny.en", "base.en", "small.en", "large-v3-turbo-q5")]
     if waits:
         first, moved = next(iter(waits.values())), max(abs(r["median_ms"] - r["quiet_median_ms"]) for r in waits.values())
         busy = (f"\n\nDuring {first['busy_clips']} of the {first['clips']} clips the Mac was busier than we wanted (load average above {QUIET:.0f}, "
@@ -75,7 +75,7 @@ def tables() -> dict[str, str]:
              f"{r['times_real_time']:.0f}x" if r["times_real_time"] else "with the speaker"] for s in order if (r := waits.get(s))]) + busy
     else:
         out["wait"] = "Not measured yet: `uv run bench/speech/run.py latency && uv run bench/speech/score.py`"
-    live = {"liltpad-cleanup": "liltpad-live"}
+    live = {"talkspun-cleanup": "talkspun-live"}
     out["readme"] = markdown(["", "Word errors, clear / harder reading", "Model on disk", "Peak memory, 15 s clip", "Languages"], [
         [name(s).replace(", as it writes", ""), " / ".join(f"{wer[(w, 'text', s)]['wer']:.1f}%" for w in ("test-clean", "test-other")), SIZE[s],
          f"{max(memory[live.get(s, s)]['peak_mb_15s']):.0f} MB" if memory else "", LANGUAGES[s]] for s in SIZE])

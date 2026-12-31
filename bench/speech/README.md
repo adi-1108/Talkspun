@@ -1,6 +1,6 @@
 # Speech benchmark
 
-How often Liltpad mishears, how long you wait and how much memory it takes, next to whisper.cpp and Apple's own
+How often Talkspun mishears, how long you wait and how much memory it takes, next to whisper.cpp and Apple's own
 transcriber on the same recordings. The results and their limits are in [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md).
 
 ## Repeat it
@@ -10,9 +10,9 @@ You need a Mac with Apple silicon and macOS 26 or later (Apple's transcriber nee
 
 ```sh
 uv run bench/speech/prepare.py                 # recordings and whisper models, with checksums
-bench/speech/build.sh                          # liltpad-cli and the workers
-bench/runs/bin/liltpad-cli install en-ru-uk --models bench/data/packs
-bench/runs/bin/liltpad-cli install hi-mr-ur --models bench/data/packs
+bench/speech/build.sh                          # talkspun-cli and the workers
+bench/runs/bin/talkspun-cli install en-ru-uk --models bench/data/packs
+bench/runs/bin/talkspun-cli install hi-mr-ur --models bench/data/packs
 uv run bench/speech/run.py accuracy            # a few hours, continues where it stopped
 uv run bench/speech/run.py memory
 uv run bench/speech/run.py latency             # on a quiet Mac, about half an hour
@@ -44,6 +44,6 @@ Recordings, models and raw output stay out of git (`bench/data`, `bench/runs`).
 | [FLEURS](https://huggingface.co/datasets/google/fleurs) Hindi test | Read Wikipedia sentences | 418 | 1.3 | CC BY 4.0 |
 
 The 500 conversation clips are a random pick (seed 1) from the first training file. Half of its test and validation clips
-helped to tune Liltpad's cleanup rules, so those are not used here.
+helped to tune Talkspun's cleanup rules, so those are not used here.
 
 The [whisper models](https://huggingface.co/ggerganov/whisper.cpp) are MIT licensed.

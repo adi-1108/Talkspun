@@ -1,20 +1,20 @@
 #!/bin/bash
-# Builds build/Liltpad.app from source. Needs only Apple's Command Line Tools (xcode-select --install).
+# Builds build/Talkspun.app from source. Needs only Apple's Command Line Tools (xcode-select --install).
 #
 #   scripts/build.sh              build the app
 #   scripts/build.sh --install    build it, then put it in ~/Applications and open it
 #
-# LILTPAD_SIGN="<identity>" signs with your own certificate. macOS ties the microphone and typing
+# TALKSPUN_SIGN="<identity>" signs with your own certificate. macOS ties the microphone and typing
 # permissions to the signature, so with the default ad-hoc signature you grant them again after a rebuild.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-name=Liltpad
+name=Talkspun
 version=$(cat VERSION)
-sign=${LILTPAD_SIGN:--}
+sign=${TALKSPUN_SIGN:--}
 
-[[ $(uname -m) == arm64 ]] || { echo "Liltpad needs a Mac with Apple silicon." >&2; exit 1; }
-[[ $(sw_vers -productVersion | cut -d. -f1) -ge 15 ]] || { echo "Liltpad needs macOS 15 or later." >&2; exit 1; }
+[[ $(uname -m) == arm64 ]] || { echo "Talkspun needs a Mac with Apple silicon." >&2; exit 1; }
+[[ $(sw_vers -productVersion | cut -d. -f1) -ge 15 ]] || { echo "Talkspun needs macOS 15 or later." >&2; exit 1; }
 xcode-select -p >/dev/null 2>&1 || { echo "Install the Command Line Tools first: xcode-select --install" >&2; exit 1; }
 
 scripts/check_network.sh
@@ -40,7 +40,7 @@ cp Vendor/BloodUI/LICENSE "$stage/Resources/Licenses/BloodUI.txt"
 sed "s/@VERSION@/$version/g" packaging/Info.plist > "$stage/Info.plist"
 plutil -lint -s "$stage/Info.plist"
 
-options=(--force --sign "$sign" --entitlements packaging/Liltpad.entitlements)
+options=(--force --sign "$sign" --entitlements packaging/Talkspun.entitlements)
 # A real certificate also gets the hardened runtime, which notarization asks for.
 [[ $sign != - ]] && options+=(--options runtime --timestamp=none)
 codesign "${options[@]}" "build/stage/$name.app"
@@ -55,11 +55,11 @@ if [[ ${1:-} == --install ]]; then
   target="$HOME/Applications/$name.app"
   mkdir -p "$HOME/Applications"
   if pgrep -xq "$name"; then
-    echo "Quit Liltpad first, then run this again." >&2
+    echo "Quit Talkspun first, then run this again." >&2
     exit 1
   fi
   if [[ -e $target ]]; then
-    old=$(mktemp -d "${TMPDIR:-/tmp}/liltpad-old.XXXXXX")
+    old=$(mktemp -d "${TMPDIR:-/tmp}/talkspun-old.XXXXXX")
     mv "$target" "$old/"
     echo "The previous version is in $old"
   fi

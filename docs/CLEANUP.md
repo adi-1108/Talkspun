@@ -6,7 +6,7 @@ Most of it is plain rules. One step is a very small neural network.
 
 ## The steps
 
-The order is in [TextFinisher.swift](../Sources/LiltpadCore/Text/TextFinisher.swift):
+The order is in [TextFinisher.swift](../Sources/TalkspunCore/Text/TextFinisher.swift):
 
 1. **Language.** Cleanup only knows English. When the text looks like another language, steps 2, 5 and 6 are skipped, because "er" and "um" are words in German.
 2. **Fillers and asides.** "Um", "uh" and "hmm" go. So do "you know" and "I mean" where commas show that they are only said while thinking.
@@ -22,7 +22,7 @@ The order is in [TextFinisher.swift](../Sources/LiltpadCore/Text/TextFinisher.sw
 
 The model is an edit model, not a language model. For every word it picks one of a few actions: keep it, drop it, change its first letter, write a number in digits, add a comma, period, question mark or exclamation mark. It looks at the word, four words before and five after it, the last word it kept and its last two actions.
 
-It has 41,308 parameters in a file of about 170 KB. The engine in [engine.cpp](../Sources/LiltpadStudent/engine.cpp) adds fixed rules around the network, for example which words may be dropped as a repeat and what counts as a correction. These rules do a large part of the work.
+It has 41,308 parameters in a file of about 170 KB. The engine in [engine.cpp](../Sources/TalkspunStudent/engine.cpp) adds fixed rules around the network, for example which words may be dropped as a repeat and what counts as a correction. These rules do a large part of the work.
 
 Because it can only choose from these actions, it cannot write a new sentence. Ask it a question and you get your question back with a question mark, never an answer.
 
@@ -38,7 +38,7 @@ Because it can only choose from these actions, it cannot write a new sentence. A
 
 The model learned from another model. The teacher was [Umless Lite 0.8B](https://huggingface.co/jatinbishla/Umless-Lite-0.8B-r3-GGUF) (Apache 2.0), which cleaned 1,100 synthetic notes, short invented sentences like "Call me at four no sorry five". 297 of them were held back for testing. Where the teacher's words did not match the written solution, the written solution was used: 683 of the 803 notes used for training kept the teacher's text. About 9,200 more synthetic examples came straight from templates.
 
-Liltpad contains none of the teacher's weights, and no recordings or dictations of real people were used for training.
+Talkspun contains none of the teacher's weights, and no recordings or dictations of real people were used for training.
 
 The training scripts are not part of this repository. The rules around the network were tuned on another 10,000 synthetic notes.
 
@@ -55,7 +55,7 @@ The training scripts are not part of this repository. The rules around the netwo
 
 A note takes 0.04 ms (median). 99% are done within 1 ms. The slow ones are short notes without a common English word, where macOS is asked for the language.
 
-**This is a regression check, not a promise.** Training and test notes come from the same kind of generator, so similar sentence shapes occur in both. The model is much better on them than on real speech. Most of the notes it gets wrong here are corrections with a bare "no" and no commas, like "Going to Seattle no Milan". Liltpad leaves them alone on purpose, because "We have Slack no Teams" looks the same and means the opposite.
+**This is a regression check, not a promise.** Training and test notes come from the same kind of generator, so similar sentence shapes occur in both. The model is much better on them than on real speech. Most of the notes it gets wrong here are corrections with a bare "no" and no commas, like "Going to Seattle no Milan". Talkspun leaves them alone on purpose, because "We have Slack no Teams" looks the same and means the opposite.
 
 ### Real speech
 

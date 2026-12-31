@@ -1,6 +1,6 @@
 // Draws the app icon: the thread at rest on the left, set swinging by a voice on the right.
 //
-//   swiftc -O -parse-as-library scripts/make_icon.swift Sources/LiltpadUI/Brand.swift Sources/LiltpadUI/ThreadCurve.swift -o .build/make_icon
+//   swiftc -O -parse-as-library scripts/make_icon.swift Sources/TalkspunUI/Brand.swift Sources/TalkspunUI/ThreadCurve.swift -o .build/make_icon
 //   .build/make_icon packaging/AppIcon.icns docs/images/app-icon.png
 //
 // The second path is optional and gets the 1024 pixel picture.
