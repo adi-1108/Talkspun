@@ -42,7 +42,9 @@ import Testing
         ("g.m4a", [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: 48_000.0, AVNumberOfChannelsKey: 1]),
     ] as [(String, [String: Any])]) func readsAsSixteenKilohertzMono(name: String, settings: [String: Any]) async throws {
         let samples = try await AudioFile.samples(of: self.write(name, settings))
-        #expect(abs(samples.count - 24_000) <= 40)
+        // On macOS 26 the last FLAC block of 4,608 frames comes filled up with silence, on macOS 27 it is cut to length.
+        #expect((23_960...(name == "e.flac" ? 24_040 + 4608 / 3 : 24_040)).contains(samples.count))
+        #expect(samples.dropFirst(24_040).allSatisfy { abs($0) < 0.001 })
         let channels = settings[AVNumberOfChannelsKey] as! Int
         let worst = (2000..<22_000).map { index in
             let time = Double(index) / 16_000

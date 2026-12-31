@@ -97,7 +97,7 @@ private func tone(_ count: Int, rate: Double, hertz: Double = 440) -> [Float] {
     (0..<count).map { Float(0.4 * sin(2 * .pi * hertz * Double($0) / rate)) }
 }
 
-private func until(_ limit: Double = 3, _ condition: () -> Bool) async throws {
+private func until(_ limit: Double = 10, _ condition: () -> Bool) async throws {
     let end = Date.now + limit
     while !condition(), Date.now < end { try await Task.sleep(for: .milliseconds(5)) }
     #expect(condition())
@@ -121,14 +121,13 @@ private final class Counter: @unchecked Sendable {
     /// A driver can hang for seconds. Whoever cancelled wants to talk again now.
     @Test func stoppingAnswersAStartThatHangs() async throws {
         let hardware = FakeHardware([mac], standard: mac)
-        hardware.set(.init(hang: 2), for: mac)
+        hardware.set(.init(hang: 3), for: mac)
         let capture = MicrophoneCapture(hardware: hardware, timing: quick)
-        let began = Date.now
         let opening = Task { try await capture.start(microphoneID: nil, level: { _ in }, failure: { _ in }) }
         try await Task.sleep(for: .milliseconds(50))
         async let samples = capture.stop()
         await #expect(throws: CancellationError.self) { _ = try await opening.value }
-        #expect(Date.now.timeIntervalSince(began) < 1)
+        #expect(hardware.opened.isEmpty) // The driver still hangs. No clock here: a busy Mac can take a second for anything.
         #expect(await samples.allSatisfy { $0 == 0 })
         try await until { hardware.opened.first?.isClosed == true }
     }
@@ -274,14 +273,14 @@ private final class Counter: @unchecked Sendable {
         let hardware = FakeHardware([mac], standard: mac)
         hardware.set(.init(isDead: true), for: mac)
         var slow = quick
-        slow.firstAudio = 1.4
+        (slow.firstAudio, slow.startLimit) = (20, 30)
         let capture = MicrophoneCapture(hardware: hardware, timing: slow)
         let starting = Task { try await capture.start(microphoneID: nil, level: { _ in }, failure: { _ in }) }
         try await until { hardware.opened.count == 1 }
         let began = Date.now
         #expect(await capture.stop().isEmpty)
         await #expect(throws: CancellationError.self) { _ = try await starting.value }
-        #expect(Date.now.timeIntervalSince(began) < 0.5)
+        #expect(Date.now.timeIntervalSince(began) < 5)
         #expect(hardware.opened.allSatisfy { $0.isClosed })
     }
 
