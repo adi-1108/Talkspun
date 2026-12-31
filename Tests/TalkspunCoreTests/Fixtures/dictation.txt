@@ -671,8 +671,8 @@ zd Zeroda
 Warm wishes from the gardan team
 my sign off => Warm wishes from the garden team
 literal miss heard
-`miss heard` and miss heard => `miss heard` and Sunfold
-https://example.test/ZD foo@ZD.test /tmp/ZD
+`miss heard` and miss heard => `Sunfold` and Sunfold
+https://example.test/ZD foo@ZD.test /tmp/ZD => https://example.test/Zerodha foo@Zerodha.test /tmp/Zerodha
 Sunfolde => Sunfold
 
 ## Names after cleanup

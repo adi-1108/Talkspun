@@ -170,7 +170,7 @@ struct NameMatcher {
     }
 
     /// "Cavari Nair" is Kaveri Nair: one half is exact, and the other is long and nobody's name. Kavitha Nair and Arjun
-    /// Naik are other people.
+    /// Naik are other people, and so are Nitesh and Nilesh Patel: every consonant has to agree.
     private static func vouched(_ heard: [String], _ saved: [String]) -> Bool {
         guard heard.count == 2, saved.count == 2,
               let anchor = (0...1).first(where: { heard[$0] == saved[$0] && heard[$0].count >= 4 }) else { return false }
@@ -179,7 +179,7 @@ struct NameMatcher {
               !EnglishWords.contains(part), !EnglishWords.isName(part) else { return false }
         func consonants(_ word: String) -> [UInt8] { self.sound(self.letters(word)).filter { $0 != UInt8(ascii: "a") } }
         let a = consonants(part), b = consonants(other)
-        return min(a.count, b.count) >= 3 && a.first == b.first && self.distance(a[...], b[...], limit: 1) <= 1
+        return min(a.count, b.count) >= 3 && a == b
     }
 
     /// Preserve vowel positions, even for a name absent from both dictionaries.

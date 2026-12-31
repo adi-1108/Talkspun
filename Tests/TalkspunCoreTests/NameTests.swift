@@ -100,6 +100,23 @@ struct NameTests {
         #expect(result == "Talkspan and Talkspun")
     }
 
+    @Test func savedSpellingsReachAddressesAndCode() {
+        let entries = [
+            VocabularyEntry(spoken: ["talkspin"], written: "Talkspun"), VocabularyEntry(spoken: ["attract"], written: "attractor"),
+            VocabularyEntry(spoken: ["node.js"], written: "Node.js"), VocabularyEntry(spoken: ["ci/cd"], written: "CI/CD"),
+        ]
+        var preferences = Preferences()
+        preferences.cleanup = false
+        for (heard, expected) in [
+            ("Go to Talkspin.app and download it.", "Go to Talkspun.app and download it."),
+            ("Write to maria@attract.example today.", "Write to maria@attractor.example today."),
+            ("We use node.js and ci/cd (with talkspin).", "We use Node.js and CI/CD (with Talkspun)."),
+        ] {
+            let result = TextFinisher().finish(heard, language: "en", destination: Destination(), vocabulary: entries, preferences: preferences)
+            #expect(result == expected)
+        }
+    }
+
     @Test func spellingOnlyEntriesAndOldFiles() throws {
         let old = #"[{"id":"BBAA7025-0DBF-4EF6-99B9-AD59D273340E","written":"Talkspun","spoken":["talk spun"],"caseSensitive":false}]"#
         let entries = try JSONDecoder().decode([VocabularyEntry].self, from: Data(old.utf8))
@@ -160,6 +177,8 @@ extension NameTests {
             ("Vikram Rao", "Vikram Rai"), ("Arjun Nair", "Arjun Naik"), ("David Chen", "David Chan"),
             ("Patel", "Patil"), ("Siobhan Kelleher", "Shavon Kelleher"), ("Jay", "Jai"),
             ("Priya Noren", "Priya Narin"), ("Andrea", "Andrua"),
+            ("Sarah Wallace", "Sarah Williams"), ("James Robinson", "James Robertson"),
+            ("Nilesh Patel", "Nitesh Patel"), ("Rakesh Nair", "Ritesh Nair"),
         ] {
             let matcher = NameMatcher([VocabularyEntry(written: saved)])
             #expect(matcher.apply(to: heard, keeping: []) == heard)

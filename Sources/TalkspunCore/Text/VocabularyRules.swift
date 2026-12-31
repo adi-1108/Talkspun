@@ -34,14 +34,14 @@ struct VocabularyRules {
     /// `opening` is the exact-spelling rule that matched the first word, for `restoreSpelling`.
     func apply(to text: String) -> (text: String, opening: Rule?, exact: [NSRegularExpression]) {
         var text = text, opening: Rule?, exact: [NSRegularExpression] = []
-        var protected = self.rules.isEmpty ? [] : ProtectedText.vocabularyRanges(in: text)
+        var protected = self.rules.isEmpty ? [] : ProtectedText.literalRanges(in: text)
         for rule in self.rules {
             let next = Self.replace(rule, in: text, protected: protected)
             guard next != text else { continue }
             if rule.anyCase != nil, Self.firstWord(of: text, matches: rule.spoken) != nil { opening = rule }
             if !rule.written.trimmed.isEmpty { exact.append(rule.output) }
             text = next
-            protected = ProtectedText.vocabularyRanges(in: text)
+            protected = ProtectedText.literalRanges(in: text)
         }
         return (text, opening, exact)
     }
@@ -49,11 +49,11 @@ struct VocabularyRules {
     /// Cleanup can undo capitals and dots. Rules that change the words themselves run only once, before cleanup.
     func restoreSpelling(in text: String, opening: Rule?) -> String {
         let text = self.rules.filter { $0.anyCase != nil }.reduce(text) {
-            Self.replace($1, in: $0, protected: ProtectedText.vocabularyRanges(in: $0))
+            Self.replace($1, in: $0, protected: ProtectedText.literalRanges(in: $0))
         }
         // Cleanup also capitalizes the first word: "am" is "Am" now, but a normal "Am I late?" must stay.
         guard let opening, let anyCase = opening.anyCase, let range = Self.firstWord(of: text, matches: anyCase),
-              !ProtectedText.vocabularyRanges(in: text).contains(where: range.overlaps) else { return text }
+              !ProtectedText.literalRanges(in: text).contains(where: range.overlaps) else { return text }
         return (text as NSString).replacingCharacters(in: range, with: opening.written)
     }
 

@@ -18,12 +18,17 @@ enum ProtectedText {
     }
 
     private static let identifiers = NSRegularExpression.fixed(
-        #"(?<!\S)\S*[/\\]\S*|\b[\w-]+(?:\.[\w-]{2,})+\b(?:[?#]\S*)?|\bliteral[\s,:“"]+[\p{L}\p{M}\d_'-]+"#
+        #"(?<!\S)\S*[/\\]\S*|\b[\w-]+(?:\.[\w-]{2,})+\b(?:[?#]\S*)?"#
     )
+    private static let literals = NSRegularExpression.fixed(#"\bliteral[\s,:“"]+[\p{L}\p{M}\d_'-]+"#)
 
+    /// What a guess about a name or a list may not touch.
     static func vocabularyRanges(in text: String) -> [NSRange] {
-        self.ranges(in: text) + self.identifiers.ranges(in: text) + self.enclosed.ranges(in: text)
+        self.ranges(in: text) + self.identifiers.ranges(in: text) + self.enclosed.ranges(in: text) + self.literalRanges(in: text)
     }
+
+    /// What the user's own rules may not touch. "Talkspin.app" and "maria@attract.ai" still get the saved spelling.
+    static func literalRanges(in text: String) -> [NSRange] { self.literals.ranges(in: text) }
 
     static func ranges(in text: String) -> [NSRange] {
         let end = text.utf16.count
