@@ -85,10 +85,9 @@ extension SpeechPass {
                 let levels = Self.levels(audio.dropFirst(1280).dropLast(1280))
                 guard levels.lazy.filter({ $0 >= threshold }).prefix(6).count == 6 else { continue }
 
-                // The first words need context for the decoder to settle. Later gaps already have
-                // two neighbours. Keep only four frames around them, even in a very long recording.
-                let offset = lower == 0 ? 0 : max(0, lower - 2560)
-                let until = lower == 0 ? max(8 * second, upper + 2560) : upper + 2560
+                // With less than two seconds of context on either side, the draft guesses more words that nobody said.
+                let offset = max(0, lower - 2 * second)
+                let until = max(offset + 8 * second, upper + 2 * second)
                 if live && until > self.pushed { continue }
                 let key = lower..<upper
                 if self.drafts[key] == nil {
