@@ -47,6 +47,8 @@ public final class AppModel {
     // Library
     public var query = ""
     public var transcripts: [TranscriptRecord] = []
+    // Unsaved edits outlive recycled rows and navigation, but are never written to disk.
+    var corrections: [UUID: String] = [:]
     public var hasMoreTranscripts = false
     public var stats = UsageStats()
     public var vocabulary: [VocabularyEntry] = []

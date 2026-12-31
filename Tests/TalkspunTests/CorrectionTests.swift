@@ -50,3 +50,53 @@ struct CorrectionTests {
         #expect(Correction(record, edited: "Call Kavery Nayar tomorrow.") == nil)
     }
 }
+
+extension CorrectionTests {
+    @Test func keepOnlyWordsThatCanBeRemembered() {
+        let record = TranscriptRecord(text: "Ask Kaverry today", heard: "ask um Kavery today")
+        #expect(Correction(record, edited: "Ask Kaveri today")?.spoken == "Kavery")
+        for (old, new) in [("the", "a"), ("there", "their")] {
+            #expect(Correction(TranscriptRecord(text: old, heard: old), edited: new) == nil)
+        }
+    }
+
+    @Test func commandsAreFormatting() {
+        let record = TranscriptRecord(text: "- Milk\n- Tea\n- Jam", heard: "bullet point milk bullet point tea bullet point jam")
+        #expect(record.words == 3)
+        #expect(WordDiff(heard: record.heard, written: record.text).summary == "Written word for word as heard")
+        let plan = WordDiff(heard: "Number one try it number two buy it new paragraph done",
+                            written: "1. Try it\n2. Buy it\n\nDone")
+        #expect(plan.summary == "Written word for word as heard")
+    }
+}
+
+extension CorrectionTests {
+    @Test func draftSurvivesAnotherRowAndFailedSave() {
+        let model = AppModel()
+        let a = TranscriptRecord(text: "One", heard: "one"), b = TranscriptRecord(text: "Two", heard: "two")
+        model.corrections[a.id] = "Changed"
+        model.corrections[b.id] = "Another"
+        model.corrections[b.id] = nil
+        struct Failure: Error {}
+        model.actions.saveTranscript = { _ in throw Failure() }
+        var attempted = a
+        attempted.text = "Changed"
+        #expect(model.save(attempted, remembering: nil) != nil)
+        #expect(model.corrections[a.id] == "Changed")
+    }
+
+    @Test func saveIsPrimaryForRealWords() {
+        let known = TranscriptRecord(text: "flower", heard: "flower")
+        let unknown = TranscriptRecord(text: "Kavery", heard: "Kavery")
+        #expect(Correction(known, edited: "flour")?.preferRemember == false)
+        #expect(Correction(unknown, edited: "Kaveri")?.preferRemember == true)
+    }
+}
+
+extension CorrectionTests {
+    @Test func listSummaryStillCountsRealCorrections() {
+        let diff = WordDiff(heard: "one, tea, two, toast, three, juice", written: "1. Tea\n2. Toast\n3. Milk")
+        #expect(diff.summary == "1 word changed")
+        #expect(WordDiff(heard: "new line hello", written: "\nHello").summary == "Written word for word as heard")
+    }
+}

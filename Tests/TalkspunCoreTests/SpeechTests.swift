@@ -316,3 +316,32 @@ struct SpeechGapTests {
         #expect(gap.missing(in: Array(words.prefix(2))).isEmpty)
     }
 }
+
+extension SpeechGapTests {
+    @Test func gapEdgesBelongToOneWindow() {
+        let gap = SpeechGap(left: Piece(text: "Start", start: 0, end: 1), right: nil, duration: 40)
+        let draft = [Piece(text: "\n", start: 1, end: 1), Piece(text: "start", start: 1.1, end: 1.3),
+                     Piece(text: "red", start: 23, end: 23.3), Piece(text: "and", start: 23.9, end: 24.2),
+                     Piece(text: "blue", start: 24.3, end: 24.5), Piece(text: "tiles", start: 25, end: 25.2)]
+        let all = gap.missing(in: draft, within: 0..<24) + gap.missing(in: draft, within: 24..<40)
+        #expect(all.map(\.text) == ["red", "and", "blue", "tiles"])
+    }
+}
+
+extension SpeechModelTests {
+    @Test func quietGapsSkipBothDetectionAndDecoding() throws {
+        let files = PackFolder(root: try #require(models))
+        let voice = Voice(pack: "en-ru-uk", language: "en")
+        let beam = try SpeechPass(voice, PackWeights(pack: voice.pack, files: files), beam: 4)
+        let quiet = [Float](repeating: 0.006, count: 2 * SpeechPass.chunk)
+        let loud = [Float](repeating: 0.1, count: SpeechPass.chunk)
+        var checked = 0
+        func check(_ samples: [Float]) throws {
+            try beam.recover(in: samples, speechDuration: { _ in checked += 1; return 0 }, unwanted: { false }) {}
+        }
+        try check(quiet)
+        beam.pieces = [.init(text: "Here", start: 2, end: 3), .init(text: "now", start: 5, end: 6)]
+        try check(quiet + loud + quiet + loud + quiet)
+        #expect(checked == 0)
+    }
+}

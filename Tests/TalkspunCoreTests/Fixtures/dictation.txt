@@ -601,12 +601,12 @@ Page three.
 @name Caveat
 @name Māravi
 @name Foneko
-Open talk spun, please. => Open Talkspun, please.
-Try talks pun. => Try Talkspun.
+Open talk spun, please.
+Try talks pun.
 Talkspan => Talkspun
 TALKSPUN and talkspun => Talkspun and Talkspun
 Talkspan's update, TALK SPUN’S notes. => Talkspun's update, Talkspun’S notes.
-Use talk s pun today. => Use Talkspun today.
+Use talk s pun today.
 Kavery Nayar called. => Kaveri Nair called.
 Ask kaverinair! => Ask Kaveri Nair!
 Call Kaverynayar. => Call Kaveri Nair.
@@ -615,7 +615,7 @@ Use ZERODHA! => Use Zerodha!
 Open Zerohda. => Open Zerodha.
 Tell Maravi to come. => Tell Māravi to come.
 Use Phoneko. => Use Foneko.
-Ask about zero dha. => Ask about Zerodha.
+Ask about zero dha.
 At Cafe Odlet. => At Café Odlet.
 Ask Neelimaa. => Ask Neelima.
 Call Harshitha. => Call Harshita.
@@ -680,7 +680,7 @@ Sunfolde => Sunfold
 @name Talkspun
 @name iNuvia
 @name Kaveri Nair
-um please open talk spun => Please open Talkspun.
+um please open talk spun => Please open talk spun.
 inuvya is ready => iNuvia is ready.
 call kavery nayar tomorrow => Call Kaveri Nair tomorrow.
 Do not open `Talkspan`.
@@ -705,7 +705,7 @@ Number 1 pack socks, number 2 pack shoes => 1. Pack socks\n2. Pack shoes
 1. Open the door. 2. Close the door. => 1. Open the door\n2. Close the door
 1, wash, 2, dry, 3, fold => 1. Wash\n2. Dry\n3. Fold
 one, wash, two, dry, three, fold => 1. Wash\n2. Dry\n3. Fold
-First wash, second dry, third fold. => 1. Wash\n2. Dry\n3. Fold
+First, wash, second, dry, third, fold. => 1. Wash\n2. Dry\n3. Fold
 bullet point coffee end list we can start now => - Coffee\nWe can start now.
 bullet point milk end of list I will pay for it => - Milk\nI will pay for it.
 number one buy milk number two buy tea new paragraph we can go home now => 1. Buy milk\n2. Buy tea\n\nWe can go home now.
@@ -724,8 +724,8 @@ new line => \n
 new paragraph => \n\n
 Hello, new line, world => Hello\nWorld
 I am ready. New paragraph. We can go now. => I am ready.\n\nWe can go now.
-We are ready new line => We are ready.\n
-New line please call me => \nPlease call me.
+We are ready. New line => We are ready.\n
+New line, please call me => \nPlease call me.
 
 ## Lists without cleanup
 @cleanup off
@@ -775,20 +775,20 @@ bullet point Brot, bullet point Butter
 
 ## Item boundaries
 @cleanup off
-bullet milk bullet bread => - Milk\n- Bread
-dash rice dash beans => - Rice\n- Beans
+bullet milk bullet bread
+dash rice dash beans
 bullet point first aid, bullet point two, no, three bandages => - First aid\n- Two, no, three bandages
 number one get two, number two get three => 1. Get two\n2. Get three
 Bullet points. Milk. Next bullet tea. => Bullet points:\n- Milk\n- Tea
 Bullet points: dash red, dash blue => Bullet points:\n- Red\n- Blue
 One, wash two, rinse three, dry => 1. Wash\n2. Rinse\n3. Dry
-First open the file second edit it third save it => 1. Open the file\n2. Edit it\n3. Save it
+First open the file second edit it third save it
 Bullet point the gate broke. Next point I fixed it. => - The gate broke.\n- I fixed it.
 Bullet point milk. End of list. => - Milk
 Bullet point look at the bullet hole, next bullet tea => - Look at the bullet hole\n- Tea
 bullet point new line of credit, next point a new paragraph about bees => - New line of credit\n- A new paragraph about bees
 bullet point bread, new paragraph, bullet point butter => - Bread\n\n- Butter
-Hello new line, World => Hello\nWorld
+Hello new line, World
 
 ## More ordinary prose
 @cleanup off

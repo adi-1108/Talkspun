@@ -66,10 +66,12 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
             self.fields = self.fields.suffix(3) + [(self.lastID, field)]
             field.askForWebContent()
             let app = NSRunningApplication(processIdentifier: field.process)
-            return Destination(
+            var destination = Destination(
                 appName: app?.localizedName ?? "", bundleID: app?.bundleIdentifier, windowTitle: field.windowTitle,
                 processID: field.process, precedingText: field.textBeforeCursor(), fieldID: self.lastID
             )
+            destination.terminalField = field.mayRunCommands
+            return destination
         }
     }
 
@@ -105,7 +107,7 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
         let app = destination.appName.isEmpty ? "the app" : destination.appName
         // A terminal can run each line even on a single paste. Leave it for the user to review.
         let multiline = text.contains(where: \.isNewline)
-        if multiline, Self.mayRunCommands(destination) {
+        if multiline, destination.isTerminal {
             return self.copyForReview(text)
         }
         guard TypingAccess.allows(destination.bundleID) else {
@@ -120,12 +122,6 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
             return self.copyForReview(text)
         }
         return await self.deliver(text, to: field, named: app)
-    }
-
-    private static func mayRunCommands(_ destination: Destination) -> Bool {
-        let app = (destination.appName + " " + (destination.bundleID ?? "")).lowercased()
-        return ["terminal", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper", "tabby", "term2",
-                "termius", "rio-terminal", "contour", "shell", "ssh", "waveterm", "terminator", "xterm"].contains(where: app.contains)
     }
 
     @MainActor private func copyForReview(_ text: String) -> InsertOutcome {
@@ -165,7 +161,10 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
     @MainActor private func paste(_ text: String, into field: FocusedField, named app: String) async -> InsertOutcome? {
         let process = field.process
         guard let loan = ClipboardLoan(text, on: self.board) else {
-            // The user's clipboard cannot be saved, so it is not touched.
+            // A newline cannot safely be typed as key events, and this clipboard cannot be replaced.
+            if text.contains(where: \.isNewline) {
+                return .copied(reason: "The clipboard could not be saved. Copy the text in Talkspun.")
+            }
             return PasteKey.type(text, into: process) ? .inserted : self.copy(text, because: "\(app) could not be reached.")
         }
         self.loan = loan

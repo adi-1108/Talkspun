@@ -104,7 +104,7 @@ struct SettingsView: View {
             Row("Lists and new lines", "Say “bullet point”, “number one”, “new line” or “new paragraph”. English only.") {
                 Toggle("Lists and new lines", isOn: self.$model.preferences.lists)
             }
-            Row("Write symbols I name", "Say “literal comma”, “literal new line” or “fire emoji” to get the real thing.") {
+            Row("Write symbols I name", "Say “literal comma”, “literal question mark” or “fire emoji” to get the real thing.") {
                 Toggle("Write symbols I name", isOn: self.$model.preferences.spokenSymbols)
             }
         }

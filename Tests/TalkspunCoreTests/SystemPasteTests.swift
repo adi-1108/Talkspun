@@ -439,3 +439,25 @@ private final class FakeFocus: @unchecked Sendable {
         #expect(PasteKey.chunks(of: "").isEmpty)
     }
 }
+
+extension SystemPasteTests {
+    @Test func unavailableClipboardSurvivesMultiline() async {
+        let item = NSPasteboardItem()
+        item.setData(Data(count: ClipboardLoan.largestSavedItem + 1), forType: .tiff)
+        self.mine.board.clearContents()
+        self.mine.board.writeObjects([item])
+        let count = self.mine.board.changeCount
+        let outcome = await self.insert("one\ntwo", with: self.inserter { Issue.record("Unexpected paste"); return false })
+        #expect(self.mine.board.changeCount == count)
+        guard case let .copied(reason) = outcome else { Issue.record("Missing reason"); return }
+        #expect(reason.contains("clipboard") && !reason.contains("is copied"))
+    }
+
+    @Test func terminalNamesAreWhole() async {
+        for (name, terminal) in [("cmux", true), ("Rio", true), ("Hyperdrive", false), ("Shellfish", false)] {
+            let outcome = await self.inserter { false }.insert("one\ntwo", into: Destination(appName: name))
+            guard case let .copied(reason) = outcome else { Issue.record("Missing reason"); return }
+            #expect(reason.contains("command") == terminal)
+        }
+    }
+}

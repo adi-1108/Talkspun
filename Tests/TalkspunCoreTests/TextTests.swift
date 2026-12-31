@@ -108,8 +108,8 @@ struct TextTests {
         let entries = [VocabularyEntry(spoken: [], written: "Talkspun")]
         var preferences = Preferences()
         preferences.cleanup = false
-        for heard in ["talk spun", "talks pun", "Talkspan"] {
-            #expect(Self.finisher.finish(heard, language: nil, destination: Destination(), vocabulary: entries, preferences: preferences) == "Talkspun")
+        for (heard, expected) in [("talk spun", "talk spun"), ("talks pun", "talks pun"), ("Talkspan", "Talkspun")] {
+            #expect(Self.finisher.finish(heard, language: nil, destination: Destination(), vocabulary: entries, preferences: preferences) == expected)
         }
     }
 

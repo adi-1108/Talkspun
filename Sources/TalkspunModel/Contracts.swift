@@ -95,6 +95,17 @@ public struct Destination: Equatable, Sendable {
     public var precedingText: String
     /// Tells the inserter which field this was, because a new recording can start before the last text is delivered.
     public var fieldID: Int
+    public var terminalField = false
+
+    public var isTerminal: Bool {
+        let names = ["terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper",
+                     "tabby", "termius", "rio", "rio-terminal", "contour", "shell", "powershell", "ssh", "waveterm",
+                     "wave", "terminator", "xterm", "cmux"]
+        let bundles = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "com.mitchellh.ghostty",
+                       "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
+                       "com.termicorp.termius", "com.raphaelamorim.rio", "com.cmuxterm.app", "dev.waveterm.waveterm"]
+        return self.terminalField || names.contains(self.appName.lowercased()) || bundles.contains(self.bundleID?.lowercased() ?? "")
+    }
 
     public init(appName: String = "", bundleID: String? = nil, windowTitle: String? = nil,
                 processID: Int32? = nil, precedingText: String = "", fieldID: Int = 0) {

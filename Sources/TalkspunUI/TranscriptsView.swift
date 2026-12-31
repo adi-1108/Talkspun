@@ -10,7 +10,7 @@ struct TranscriptsView: View {
 
     @Environment(\.page) private var page
     @FocusState private var listFocused: Bool
-    @WrapperState private var editing: UUID?
+    private var editing: UUID? { self.opened.flatMap { self.model.corrections[$0] == nil ? nil : $0 } }
     @WrapperState private var selection: Set<UUID> = []
     /// The row the arrow keys move from.
     @WrapperState private var cursor: UUID?
@@ -116,13 +116,12 @@ struct TranscriptsView: View {
             return .handled
         }
         .onKeyPress(.escape) {
-            if self.editing != nil { self.editing = nil; return .handled }
+            if self.editing != nil { self.opened = nil; return .handled }
             guard self.opened != nil || !self.selection.isEmpty else { return .ignored }
             self.opened = nil
             self.selection = []
             return .handled
         }
-        .onChange(of: self.opened) { self.editing = nil }
         .onDeleteCommand { if self.editing == nil { self.pendingDelete = self.chosen.map(\.id) } }
         .onCopyCommand { self.chosen.isEmpty ? [] : [NSItemProvider(object: self.chosen.map(\.text).joined(separator: "\n\n") as NSString)] }
         .onCommand(#selector(NSResponder.selectAll(_:))) { self.selection = Set(self.model.transcripts.map(\.id)) }
@@ -135,7 +134,7 @@ struct TranscriptsView: View {
     }
 
     private func row(_ record: TranscriptRecord) -> some View {
-        TranscriptRow(record: record, editing: self.$editing, query: self.model.query, open: self.opened == record.id,
+        TranscriptRow(record: record, query: self.model.query, open: self.opened == record.id,
                       selected: self.selection.contains(record.id), narrow: self.page.width < 860, model: self.model) {
             self.pendingDelete = [record.id]
         }
@@ -181,6 +180,7 @@ struct TranscriptsView: View {
 
     private func delete() {
         self.model.actions.deleteTranscripts(self.pendingDelete)
+        for id in self.pendingDelete { self.model.corrections[id] = nil }
         self.selection.subtract(self.pendingDelete)
         self.pendingDelete = []
     }
@@ -209,7 +209,6 @@ struct TranscriptsView: View {
 
 private struct TranscriptRow: View {
     let record: TranscriptRecord
-    @Binding var editing: UUID?
     let query: String
     let open: Bool
     let selected: Bool
@@ -225,7 +224,7 @@ private struct TranscriptRow: View {
                 .font(.system(size: 13).monospacedDigit()).foregroundStyle(.quiet)
                 .frame(width: self.narrow ? 72 : 84, alignment: .leading)
             if self.open {
-                Comparison(record: self.record, model: self.model, editing: self.$editing, delete: self.delete)
+                Comparison(record: self.record, model: self.model, delete: self.delete)
             } else {
                 Text(self.preview).font(.system(size: 15)).lineSpacing(4).foregroundStyle(.ink).lineLimit(2)
                     .frame(maxWidth: 640, alignment: .leading)

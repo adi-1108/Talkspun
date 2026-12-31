@@ -73,7 +73,7 @@ final class Controller {
         self.reload()
         self.shortcut.onBlockedChange = { [weak self] _ in self?.refreshSystem() }
         track { [weak self] in self?.apply(model.preferences) }
-        track { [speech] in speech.listen(for: model.vocabulary.map(\.written)) }
+        track { [speech] in speech.listen(for: model.vocabulary.filter(\.isNameCandidate).map(\.written)) }
         track { [weak self] in self?.follow(model.phase) }
     }
 

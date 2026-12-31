@@ -71,6 +71,13 @@ final class ClipboardLoan {
 
     /// A normal copy without markers, so clipboard managers do keep it. It stays on this Mac all the same.
     static func copy(_ text: String, to board: NSPasteboard) -> Bool {
+        if text.contains(where: \.isNewline) {
+            guard self.mayRead(board), let saved = self.save(board) else { return false }
+            let cleared = board.prepareForNewContents(with: .currentHostOnly)
+            if board.setString(text, forType: .string) { return true }
+            self.write(saved, to: board, ifUnchangedSince: cleared)
+            return false
+        }
         board.prepareForNewContents(with: .currentHostOnly)
         return board.setString(text, forType: .string)
     }

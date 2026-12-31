@@ -77,8 +77,8 @@ struct VocabularyView: View {
                 Button(self.editing == nil ? "Add" : "Save", action: self.save).buttonStyle(.app(.primary)).disabled(self.draft == nil)
             }
             HStack(spacing: 12) {
-                Toggle("Match similar names", isOn: self.$model.preferences.automaticMatching).toggleStyle(AppToggleStyle())
-                Text("Match similar names").fontWeight(.medium).foregroundStyle(.ink)
+                Toggle("Match similar names", isOn: self.$model.preferences.automaticMatching).toggleStyle(AppToggleStyle(showsLabel: true))
+                    .fontWeight(.medium).foregroundStyle(.ink)
                 Text("Fix close spellings in English, even without an example.").foregroundStyle(.quiet)
             }
             .font(.system(size: 14))
@@ -96,6 +96,8 @@ struct VocabularyView: View {
                 Text("Open \(Text(draft.written).underline()) again").foregroundStyle(.ink)
             }
             .font(.system(size: 15)).lineLimit(1)
+        } else if self.draft != nil {
+            Text("You can add this spelling as is.").font(.system(size: 15)).foregroundStyle(.quiet)
         } else {
             Text("Separate misheard spellings with commas.").font(.system(size: 15)).foregroundStyle(.quiet)
         }

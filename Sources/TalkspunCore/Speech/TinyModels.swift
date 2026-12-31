@@ -92,6 +92,9 @@ final class SpeechPass: @unchecked Sendable {
     let weights: PackWeights
     private let file: OpaquePointer
     var pieces: [Piece] = []
+    // Only for immutable, already decoded windows. Discarded with the pass if the live prefix changes.
+    var drafts: [Range<Int>: [Piece]] = [:]
+    var nextGap = 0
     private(set) var pushed = 0
     /// One per chunk, when the audio was still being recorded. Hashes instead of a second copy of the recording.
     private var digests: [SHA256Digest] = []

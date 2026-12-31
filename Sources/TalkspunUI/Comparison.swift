@@ -5,14 +5,17 @@ import TalkspunModel
 struct Comparison: View {
     let record: TranscriptRecord
     let model: AppModel
-    @Binding var editing: UUID?
     let delete: () -> Void
 
     @Environment(\.page) private var page
 
     var body: some View {
-        if self.editing == self.record.id {
-            EditTranscript(record: self.record, model: self.model) { self.editing = nil }
+        if self.model.corrections[self.record.id] != nil {
+            EditTranscript(record: self.record, model: self.model, text: Binding {
+                self.model.corrections[self.record.id] ?? self.record.text
+            } set: { self.model.corrections[self.record.id] = $0 }) {
+                self.model.corrections[self.record.id] = nil
+            }
         } else {
             self.comparison
         }
@@ -61,7 +64,7 @@ struct Comparison: View {
                 .font(.system(size: 13).monospacedDigit())
                 .padding(.bottom, 6)
                 Spacer(minLength: 16)
-                Button("Correct") { self.editing = self.record.id }
+                Button("Correct") { self.model.corrections[self.record.id] = self.record.text }
                     .buttonStyle(.app(.ghost, .small))
                     .keyboardShortcut("e", modifiers: .command)
                     .padding(.trailing, 6)
@@ -93,9 +96,9 @@ struct Comparison: View {
 private struct EditTranscript: View {
     let record: TranscriptRecord
     let model: AppModel
+    @Binding var text: String
     let close: () -> Void
 
-    @WrapperState private var text = ""
     @WrapperState private var problem: String?
     @FocusState private var focused: Bool
 
@@ -118,15 +121,15 @@ private struct EditTranscript: View {
                 }
                 Spacer(minLength: 0)
                 Button("Cancel", action: self.close).buttonStyle(.app(.ghost, .small))
-                Button("Save") { self.save(nil) }.buttonStyle(.app(.secondary, .small))
+                Button("Save") { self.save(nil) }.buttonStyle(.app(fix?.preferRemember == true ? .secondary : .primary, .small))
                     .disabled(self.text == self.record.text || self.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if let fix {
-                    Button("Save and remember") { self.save(fix) }.buttonStyle(.app(.primary, .small))
+                    Button("Save and remember") { self.save(fix) }.buttonStyle(.app(fix.preferRemember ? .primary : .secondary, .small))
                 }
             }
         }
         .font(.system(size: 13)).foregroundStyle(.ink)
-        .onAppear { self.text = self.record.text; self.focused = true }
+        .onAppear { self.focused = true }
         .onChange(of: self.text) { self.problem = nil }
     }
 
@@ -223,13 +226,36 @@ struct WordDiff {
 
     private static let quotes = CharacterSet(charactersIn: "\"”’»)")
 
+    private static let breaks = #"\b(?:new (?:line|paragraph)|end (?:of )?list)\b"#
+    private static let bullet = #"\b(?:(?:next )?bullet(?: ?point)?|next point|dash)\b"#
+    private static let number = #"\b(?:(?:(?:number|point|step) )?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|"#
+        + #"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth)\b"#
+
     /// "3 words left out, 1 changed".
     var summary: String {
         var leftOut = 0, changed = 0, added = 0, h = 0, w = 0
         while h < self.heard.count || w < self.written.count {
             var removed = 0, new = 0
-            while h < self.heard.count, self.heard[h].changed { removed += 1; h += 1 }
-            while w < self.written.count, self.written[w].changed { new += 1; w += 1 }
+            let start = h
+            while h < self.heard.count, self.heard[h].changed { h += 1 }
+            var omitted = self.heard[start..<h].map { Self.key($0.text[...]) }.joined(separator: " ")
+            let newline = w < self.written.count && self.written[w].separator.contains(where: \.isNewline)
+            let line = w < self.written.count && (w == 0 || newline)
+            let bullet = line && self.written[w].text == "-"
+            let marker = bullet || (line && TranscriptRecord.isNumberMarker(self.written[w].text[...]))
+            if newline || marker {
+                omitted = omitted.replacingOccurrences(of: Self.breaks, with: "", options: .regularExpression)
+            }
+            if marker {
+                let pattern = bullet ? Self.bullet : Self.number
+                if let command = omitted.range(of: pattern, options: .regularExpression) { omitted.removeSubrange(command) }
+            }
+            removed = omitted.split(separator: " ").filter { $0.contains(where: { $0.isLetter || $0.isNumber }) }.count
+            if marker && self.written[w].changed { w += 1 }
+            while w < self.written.count, self.written[w].changed {
+                if self.written[w].text.contains(where: { $0.isLetter || $0.isNumber }) { new += 1 }
+                w += 1
+            }
             changed += min(removed, new)
             leftOut += max(0, removed - new)
             added += max(0, new - removed)
@@ -289,10 +315,22 @@ struct Correction: Equatable {
         let heard = words(record.heard)
         let begin = positions[start] ?? (start == 0 ? 0 : positions[start - 1].map { $0 + 1 })
         let end = positions[changed.upperBound - 1].map { $0 + 1 } ?? (tail == 0 ? heard.count : positions[changed.upperBound])
-        guard let begin, let end, (1...3).contains(end - begin) else { return nil }
-        self.spoken = heard[begin..<end].joined(separator: " ")
+        guard let begin, let end, begin < end else { return nil }
+        let phrase = heard[begin..<end].filter { !EnglishWords.fillers.contains($0.lowercased()) || $0 == $0.uppercased() }
+        guard (1...3).contains(phrase.count), !phrase.allSatisfy({ Self.functionWords.contains($0.lowercased()) }) else { return nil }
+        self.spoken = phrase.joined(separator: " ")
         self.written = replacement.joined(separator: " ")
         guard self.spoken != self.written, self.spoken.contains(where: \.isLetter), self.written.contains(where: \.isLetter) else { return nil }
+    }
+
+    private static let functionWords = Set("""
+        a an the this that these those my your his her its our their there here then than to of in for from on at by
+        with as into and or but if so i me we us you he she it him them they am are is was were be been being do does
+        did have has had can could would should will may must not no who what which when where why how some any all
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    var preferRemember: Bool {
+        !self.spoken.lowercased().split(separator: " ").allSatisfy { EnglishWords.contains(String($0)) }
     }
 
     func entry(in vocabulary: [VocabularyEntry]) -> VocabularyEntry {

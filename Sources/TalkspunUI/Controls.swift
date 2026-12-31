@@ -181,14 +181,20 @@ struct WordPicker<Value: Hashable>: View {
 }
 
 struct AppToggleStyle: ToggleStyle {
+    var showsLabel = false
+
     func makeBody(configuration: Configuration) -> some View {
         Button { withAnimation(.settle) { configuration.isOn.toggle() } } label: {
-            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                Capsule().fill(configuration.isOn ? Color.ink : Color.rule)
-                Circle().fill(configuration.isOn ? Color.paper : Color.white).padding(2.5)
+            HStack(spacing: 12) {
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule().fill(configuration.isOn ? Color.ink : Color.rule)
+                    Circle().fill(configuration.isOn ? Color.paper : Color.white).padding(2.5)
+                }
+                .frame(width: 38, height: 22)
+                .contentShape(.focusEffect, Capsule())
+                if self.showsLabel { configuration.label }
             }
-            .frame(width: 38, height: 22)
-            .contentShape(.focusEffect, Capsule())
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }

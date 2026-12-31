@@ -19,7 +19,7 @@ enum SmallNumbers {
         part phase platform question room round row season section size slide stage step table task team terminal track type unit
         verse version volume
         """)
-    private static let units = set("""
+    static let units = set("""
         % am pm a.m p.m a.m. p.m. o'clock percent bucks cents dollars euros pence pounds rupees yen bytes celsius centimeters centimetres cm degrees fahrenheit feet foot gb gigabytes grams hz inch inches kb kg khz kilograms
         kilometers kilometres kilos km kw liters litres mb megabytes meters metres mhz miles milligrams millimeters millimetres
         ml mm mph ms tb terabytes volts watts x

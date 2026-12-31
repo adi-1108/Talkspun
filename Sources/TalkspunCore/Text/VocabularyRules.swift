@@ -18,6 +18,8 @@ struct VocabularyRules {
     private let rules: [Rule]
     let names: NameMatcher
 
+    func spokenRanges(in text: String) -> [NSRange] { self.rules.flatMap { $0.spoken.ranges(in: text) } }
+
     /// Longer phrases first, so "new york city" wins over "new york".
     init(_ entries: [VocabularyEntry]) {
         self.names = NameMatcher(entries)

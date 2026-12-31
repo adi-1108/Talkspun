@@ -366,6 +366,17 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         let next = work.buffer.range(from: start, count: chunk)
         guard next.count == chunk else { return 50 }
         pass.advance(live: next)
+        if pass.nextGap < pass.pieces.count, pass.pushed >= 8 * chunk,
+           pass.pieces[pass.nextGap].start + 0.16 <= Double(pass.pushed / chunk) {
+            // Only read the hashed prefix. A stopped recording can interrupt a speculative draft at any chunk.
+            let samples = work.buffer.all()
+            if samples.count >= pass.pushed {
+                try? pass.recover(in: samples, live: true, speechDuration: {
+                    self.loadLanguageCheck()
+                    return self.languageCheck?.speechDuration(in: $0) ?? 0
+                }, unwanted: { self.stateLock.withLock { !work.isRecording } }) {}
+            }
+        }
         self.releaseWhenIdle()
         return work.buffer.count >= start + 2 * chunk ? 1 : 50
     }

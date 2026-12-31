@@ -45,7 +45,17 @@ public struct TranscriptRecord: Identifiable, Codable, Hashable, Sendable {
         self.latencyMilliseconds = latencyMilliseconds
     }
 
-    public var words: Int { self.text.split(whereSeparator: \.isWhitespace).count }
+    public static func isNumberMarker(_ word: Substring) -> Bool {
+        word.last == "." && word.count > 1 && word.dropLast().allSatisfy(\.isNumber)
+    }
+
+    public var words: Int {
+        self.text.split(whereSeparator: \.isNewline).reduce(0) { count, line in
+            let words = line.split(whereSeparator: \.isWhitespace)
+            let numbered = words.count > 1 && Self.isNumberMarker(words[0])
+            return count + words.dropFirst(numbered ? 1 : 0).filter { $0.contains { $0.isLetter || $0.isNumber } }.count
+        }
+    }
 }
 
 /// A preferred spelling, with optional ways the speech model has heard it.
@@ -54,6 +64,12 @@ public struct VocabularyEntry: Identifiable, Codable, Hashable, Sendable {
     public var spoken: [String]
     public var written: String
     public var caseSensitive: Bool
+
+    /// Shortcuts that expand to ordinary phrases are only ever applied to their explicit aliases.
+    public var isNameCandidate: Bool {
+        self.spoken.isEmpty || !self.written.lowercased().split(whereSeparator: { !$0.isLetter })
+            .allSatisfy { EnglishWords.contains(String($0)) }
+    }
 
     public init(id: UUID = UUID(), spoken: [String] = [], written: String, caseSensitive: Bool = false) {
         self.id = id

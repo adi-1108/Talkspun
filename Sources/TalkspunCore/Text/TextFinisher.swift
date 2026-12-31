@@ -26,7 +26,10 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
 
     public func finish(_ heard: String, language: String?, destination: Destination, vocabulary: [VocabularyEntry],
                        preferences: Preferences) -> String {
-        self.finish(heard, language: language, destination: destination, rules: self.rules(for: vocabulary), preferences: preferences)
+        // Flatten only recognizer paragraphs. Spoken breaks, vocabulary expansions and lists are written later.
+        let input = destination.isTerminal && heard.contains(where: \.isNewline)
+            ? heard.split(whereSeparator: \.isNewline).map { String($0).trimmed }.joined(separator: " ") : heard
+        return self.finish(input, language: language, destination: destination, rules: self.rules(for: vocabulary), preferences: preferences)
     }
 
     private func finish(_ heard: String, language: String?, destination: Destination, rules: VocabularyRules,
@@ -34,7 +37,7 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
         // Cleanup knows English only. "Er" and "um" are real words in German, Dutch and Portuguese.
         let cleans = preferences.cleanup && (language ?? "en") == "en" && English.isLikely(heard)
         if preferences.lists, language == nil || language == "en",
-           let layout = SpokenLists.layout(heard), cleans || English.isLikely(heard) {
+           let layout = SpokenLists.layout(heard, rules: rules), cleans || English.isLikely(heard) {
             return layout.write(after: destination.precedingText) { part, before, item in
                 self.finishPart(part, language: "en", destination: destination, rules: rules, preferences: preferences,
                                 cleans: cleans, before: before, item: item)
@@ -68,7 +71,7 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
         // A lone name gives the language recognizer little to go on.
         let unknown = language == nil && (!heard.contains(where: \.isWhitespace) || (!preferences.cleanup && English.isLikely(heard)))
         guard language == "en" || cleans || unknown else { return text }
-        return rules.names.apply(to: text, keeping: applied.exact)
+        return rules.names.apply(to: text, keeping: applied.exact, heard: heard)
     }
 
     private static func writeEmoji(in text: String, finished: Bool) -> String {

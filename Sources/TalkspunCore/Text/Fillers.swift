@@ -1,11 +1,10 @@
 import Foundation
+import TalkspunModel
 
 // Takes out "um" and "uh" before anything else looks at the text.
 // Adapted from FluidVoice (GPLv3), ASRService.swift.
 
 enum Fillers {
-    /// Only sounds without a meaning. "Ah", "ugh" and "to err" are words people want to keep.
-    private static let sounds: Set<String> = ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "urm", "hm", "hmm", "mm", "mmm"]
     /// "Uh huh", "uh oh" and "mm hmm" are answers.
     private static let answers: Set<String> = ["uh huh", "uh oh", "mm hmm", "mm hm"]
     /// Not brackets, quotes or code: "[um]" was put there on purpose.
@@ -20,7 +19,7 @@ enum Fillers {
         while index < words.count {
             let word = words[index], sound = word.trimmingCharacters(in: self.marks)
             index += 1
-            guard self.sounds.contains(sound.lowercased()), !self.isWord(sound, after: kept.last) else {
+            guard EnglishWords.fillers.contains(sound.lowercased()), !self.isWord(sound, after: kept.last) else {
                 // "Hmm, let me think" becomes "Let me think". Names like "iPhone" stay as they are.
                 let isPlain = sound.allSatisfy { $0.isLowercase || "'’".contains($0) }
                 kept.append(opensSentence && isPlain ? word.prefix(1).uppercased() + word.dropFirst() : String(word))
