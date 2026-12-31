@@ -9,7 +9,7 @@ Most of it is plain rules. One step is a very small neural network.
 The order is in [TextFinisher.swift](../Sources/TalkspunCore/Text/TextFinisher.swift):
 
 1. **Language.** Cleanup only knows English. When the text looks like another language, steps 2, 5 and 6 are skipped, because "er" and "um" are words in German.
-2. **Fillers and asides.** "Um", "uh" and "hmm" go. So do "you know" and "I mean" where commas show that they are only said while thinking.
+2. **Fillers and asides.** "Um", "uh" and "hmm" go. So do "you know" and "I mean" where commas show that they are only said while thinking. A correction that was heard as two sentences, "at four? No, five.", is put back into one, for times and weekdays.
 3. **Your vocabulary.** Your own spellings replace what was heard. There are no built-in names.
 4. **Symbols and emoji.** "Literal comma", "literal new line", "fire emoji".
 5. **The cleanup model.** Repeated words, corrected mistakes, capitals and punctuation.

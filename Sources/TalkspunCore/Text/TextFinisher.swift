@@ -33,7 +33,7 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
                         preferences: Preferences) -> String {
         // Cleanup knows English only. "Er" and "um" are real words in German, Dutch and Portuguese.
         let cleans = preferences.cleanup && (language ?? "en") == "en" && English.isLikely(heard)
-        var text = cleans ? Asides.remove(from: Fillers.remove(from: heard)) : heard
+        var text = cleans ? SplitCorrections.join(Asides.remove(from: Fillers.remove(from: heard))) : heard
         let opening: VocabularyRules.Rule?
         (text, opening) = rules.apply(to: text)
         if preferences.spokenSymbols {

@@ -49,7 +49,12 @@ We have to leave by seven no eight no nine => We have to leave by 9.
 Send it to Aditi no I meant Akash before lunch => Send it to Akash before lunch.
 I need three tickets, no, four tickets for tonight. => I need four tickets for tonight.
 I booked the red car, no, the blue one. => I booked the blue one.
-Um, on Monday. No, wait, Tuesday. => On Monday. No, wait, Tuesday.
+Um, on Monday. No, wait, Tuesday. => On Tuesday.
+Um, call Rohan at four? No, five. => Call Rohan at 5.
+Call Rohan at 4? No, 5. => Call Rohan at 5.
+Call Rohan at 4. No, five. => Call Rohan at 5.
+Let's meet on Monday? No, Tuesday. I will bring the plans. => Let's meet on Tuesday. I will bring the plans.
+We leave at 4:30? No, 5:30. => We leave at 5:30.
 Use the first take scratch that use the third take => Use the third take.
 Schedule the review for tomorrow actually make that next week => Schedule the review for next week.
 Call Quinn, no, Wes. => Call Wes.
@@ -57,6 +62,11 @@ Invite nine people no sorry ten people. => Invite ten people.
 
 ## Not a correction
 No, wait, that's wrong => No, wait, that's wrong.
+Are you free on Monday? No, Tuesday.
+So, is it on Monday? No, Tuesday.
+You want to come on Monday? No, Tuesday.
+We open on Monday. No, Tuesday is a holiday.
+It ends on Monday? No, never.
 no wait is not an answer => No wait is not an answer.
 he said no wait for me => he said no wait for me.
 please tell him to wait no longer => Please tell him to wait no longer.
