@@ -43,8 +43,8 @@ final class Controller {
 
         let model = self.model
         let cues = self.cues
-        // Filled below: the closure outlives this initializer, the property does not exist yet.
-        let changed = Box<() -> Void>({})
+        // Filled below: Swift allows no `self` before every property has a value.
+        weak var controller: Controller?
         self.dictation = Dictation(
             model: model,
             parts: .init(audio: self.microphone, speech: self.speech, finisher: self.finisher,
@@ -54,9 +54,9 @@ final class Controller {
                 guard model.preferences.sounds else { return }
                 cues.play(cue == .start ? .start : cue == .stop ? .stop : .cancel)
             },
-            recordChanged: { changed.value() }
+            recordChanged: { controller?.reload() }
         )
-        changed.value = { [weak self] in self?.reload() }
+        controller = self
 
         model.version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development"
         model.vocabulary = self.vocabulary.load()
@@ -326,9 +326,4 @@ final class Controller {
 
 enum Links {
     static let source = URL(string: "https://github.com/adi-1108/Talkspun")!
-}
-
-private final class Box<Value> {
-    var value: Value
-    init(_ value: Value) { self.value = value }
 }
