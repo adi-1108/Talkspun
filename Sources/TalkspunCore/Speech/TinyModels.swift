@@ -77,7 +77,7 @@ final class SpeechPass: @unchecked Sendable {
     /// heard that nobody said. TinyASR's default of 1.5 finds a few more, but hears five that nobody said.
     private static let hintStrength: Float = 1
 
-    private struct Piece: Decodable {
+    struct Piece: Decodable {
         var text: String
         var start: Double
         var end: Double
@@ -91,7 +91,7 @@ final class SpeechPass: @unchecked Sendable {
     /// The pass reads these, so it keeps them alive.
     let weights: PackWeights
     private let file: OpaquePointer
-    private var pieces: [Piece] = []
+    var pieces: [Piece] = []
     private(set) var pushed = 0
     /// One per chunk, when the audio was still being recorded. Hashes instead of a second copy of the recording.
     private var digests: [SHA256Digest] = []
@@ -147,9 +147,14 @@ final class SpeechPass: @unchecked Sendable {
     }
 
     private func collect(unwanted: () -> Bool) {
+        func time(_ seconds: Double) -> Double { max(0, ((seconds - Double(Self.leadIn) / 16_000) * 100).rounded() / 100) }
         while let json = tinyasr_file_next(self.file) {
             let data = Data(bytes: json, count: strlen(json))
-            self.pieces += (try? JSONDecoder().decode([Piece].self, from: data)) ?? []
+            if let words = try? JSONDecoder().decode([Piece].self, from: data) {
+                for word in words {
+                    self.pieces.append(Piece(text: word.text, start: time(word.start), end: time(word.end), join: word.join))
+                }
+            }
             if unwanted() { return }
         }
     }
@@ -161,10 +166,9 @@ final class SpeechPass: @unchecked Sendable {
             if !text.isEmpty, !text.hasSuffix("\n"), piece.join != true { text += " " }
             text += piece.text
         }
-        func time(_ seconds: Double) -> Double { max(0, ((seconds - Double(Self.leadIn) / 16_000) * 100).rounded() / 100) }
         return RecognizedSpeech(
             text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-            words: self.pieces.map { RecognizedSpeech.Word(text: $0.text, start: time($0.start), end: time($0.end)) },
+            words: self.pieces.map { RecognizedSpeech.Word(text: $0.text, start: $0.start, end: $0.end) },
             packID: self.weights.pack,
             language: PackCatalog.base(of: self.voice.language)
         )

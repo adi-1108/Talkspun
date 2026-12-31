@@ -36,8 +36,13 @@ struct FocusedField: @unchecked Sendable {
 
     /// An editor or browser can host a terminal in an otherwise ordinary window.
     var mayRunCommands: Bool {
-        guard let element, let role = element.string(kAXRoleAttribute), Self.maybeText.contains(role) else { return true }
-        return [kAXRoleDescriptionAttribute, kAXDescriptionAttribute, kAXTitleAttribute].contains {
+        guard let element else { return false }
+        // A browser's window and web area can both use the page title.
+        let role = element.string(kAXRoleAttribute)
+        if role?.localizedCaseInsensitiveContains("terminal") == true { return true }
+        let fieldTitle = role != kAXWindowRole && role != "AXWebArea" && window.map { CFEqual(element, $0) } != true
+        let attributes = [kAXRoleDescriptionAttribute, kAXDescriptionAttribute] + (fieldTitle ? [kAXTitleAttribute] : [])
+        return attributes.contains {
             element.string($0)?.localizedCaseInsensitiveContains("terminal") == true
         }
     }

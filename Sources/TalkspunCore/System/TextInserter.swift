@@ -126,7 +126,6 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
         let app = (destination.appName + " " + (destination.bundleID ?? "")).lowercased()
         return ["terminal", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper", "tabby", "term2",
                 "termius", "rio-terminal", "contour", "shell", "ssh", "waveterm", "terminator", "xterm"].contains(where: app.contains)
-            || destination.windowTitle?.localizedCaseInsensitiveContains("terminal") == true
     }
 
     @MainActor private func copyForReview(_ text: String) -> InsertOutcome {

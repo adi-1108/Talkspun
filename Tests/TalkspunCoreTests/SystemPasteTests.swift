@@ -154,10 +154,18 @@ private final class FakeFocus: @unchecked Sendable {
         await inserter.returnClipboard()
     }
 
+    @Test func anUnknownFieldDoesNotMeanTerminal() async {
+        #expect(!FocusedField(process: getpid()).mayRunCommands)
+        let browser = Destination(appName: "Browser", windowTitle: "Terminal velocity")
+        let outcome = await self.inserter { false }.insert("one\ntwo", into: browser)
+        guard case let .copied(reason) = outcome else { Issue.record("Missing process"); return }
+        #expect(!reason.contains("command"))
+    }
+
     @Test func terminalsOnlyGetACopy() async {
         let inserter = self.inserter { Issue.record("Unexpected paste"); return false }
         for destination in [Destination(appName: "Terminal"), Destination(bundleID: "com.googlecode.iterm2"),
-                            Destination(appName: "Code", windowTitle: "Terminal — zsh"), Destination(appName: "Ghostty")] {
+                            Destination(appName: "PowerShell"), Destination(appName: "Ghostty")] {
             let text = "one\ntwo"
             let outcome = await inserter.insert(text, into: destination)
             guard case let .copied(reason) = outcome else { Issue.record("Expected a copy"); return }

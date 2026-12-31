@@ -57,6 +57,15 @@ final class LanguageCheck: @unchecked Sendable {
 
     deinit { tinylid_free(self.model) }
 
+    /// Silero keeps up to 200 ms around each stretch of speech. Don't count room noise as a missed phrase.
+    func speechDuration(in samples: ArraySlice<Float>) -> Double {
+        guard self.findsSpeech else { return 0 }
+        var speech = [Float](repeating: 0, count: samples.count)
+        return samples.withUnsafeBufferPointer {
+            Double(tinylid_speech(self.model, $0.baseAddress, $0.count, &speech)) / 16_000
+        }
+    }
+
     /// Which language of the repertoire is spoken, and the pack for it.
     func voice(in samples: [Float], among choice: Repertoire) -> Voice {
         let usual = choice.usual

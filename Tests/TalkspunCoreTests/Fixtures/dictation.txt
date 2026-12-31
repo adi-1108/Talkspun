@@ -827,3 +827,45 @@ I heard "number one" and "number two"
 Bullet train tickets, bullet train schedules
 The label says new line
 I need to start a new paragraph
+
+## Lists with missing pauses or opening number
+Call the bank, number 2, send the invoice, number 3, book a room. => 1. Call the bank\n2. Send the invoice\n3. Book a room
+Call the bang. Number 2. Send the invoice. Number 3. Book a room. => 1. Call the bang\n2. Send the invoice\n3. Book a room
+Call the bank number two send the invoice number three book a room. => 1. Call the bank\n2. Send the invoice\n3. Book a room
+Can you make a list bullet point milk bullet point eggs => Can you make a list:\n- Milk\n- Eggs
+@cleanup off
+Please remember these bullet point milk bullet point eggs => Please remember these\n- Milk\n- Eggs
+We need more time, point two, the budget is fine.
+We need more time, number two, the budget is fine.
+Call the bank. Wait. Number 2. Send the invoice. Number 3. Book a room.
+Call the bank, number 2, send the invoice, number 4, book a room.
+Check each bullet point twice and every bullet point carefully
+Read the bullet point about milk and this bullet point about eggs
+Please review bullet point spacing and the bullet point style
+Bullet point spacing and the bullet point style are related
+Please review bullet point spacing
+
+## Similar sounds and names with one word right
+@cleanup off
+@language en
+@name Vercel
+@name Supabase
+@name Kaveri Nair
+@name Rohan Mehrotra
+@name Priyanka Deshpande
+@name Siobhan Kelleher
+@name OpenAI
+@name Foneko
+@name Zofina
+Try Verssel and Versil. => Try Vercel and Vercel.
+Use a versal at the start.
+Use Superbase. => Use Supabase.
+Ask Cavari Nair. => Ask Kaveri Nair.
+Ask Rohan Merotro. => Ask Rohan Mehrotra.
+Ask Priyanka Deshpund. => Ask Priyanka Deshpande.
+Ask Shavon Kelleher. => Ask Siobhan Kelleher.
+Use open AI or Open AI. => Use OpenAI or OpenAI.
+Use Phoneko and Sofina. => Use Foneko and Zofina.
+Rohan mentioned the invoice.
+Ask Priyanka directly.
+She has a super base for the soup.

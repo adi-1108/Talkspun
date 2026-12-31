@@ -156,6 +156,56 @@ private let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map 
         #expect(await speech.preview([Float](repeating: 0, count: 100)) == nil)
     }
 
+    @Test func noiseBreathAndChordsDoNotFillGaps() async throws {
+        let speech = try await self.speech()
+        var seed: UInt32 = 1
+        let noise: [Float] = (0..<64_000).map { _ in
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return Float(Int32(bitPattern: seed)) / Float(Int32.max) * 0.05
+        }
+        var breath = [Float](), music = [Float]()
+        for i in noise.indices {
+            let t = Double(i) / 16_000
+            let level = sin(.pi * t)
+            breath.append(noise[i] * Float(level * level))
+            let phase = 2 * Double.pi * t
+            let chord = sin(phase * 220) + sin(phase * 277) + sin(phase * 330)
+            music.append(Float(chord * level * 0.05))
+        }
+        for samples in [noise, breath, music] {
+            #expect(try await speech.transcribe(samples).words.isEmpty)
+        }
+    }
+
+    @Test func keepsPhrasesAcrossPauses() async throws {
+        let speech = try await self.speech()
+        let samples = try await self.say("Number one, call the bank. Number two, send the invoice. Number three, book a room.", voice: "Daniel")
+        let result = try await speech.transcribe(samples)
+        for phrase in ["call the", "send the invoice", "book a room"] {
+            #expect(result.text.lowercased().components(separatedBy: phrase).count == 2, "\(result.text)")
+        }
+        let times = result.words.flatMap { [$0.start, $0.end] }
+        #expect(times == times.sorted())
+        #expect(try await self.dictate(samples, to: speech, utterance: 1) == result)
+    }
+
+    @Test func aLateGapUsesRecordingTimeAndCanBeCancelled() async throws {
+        let files = PackFolder(root: try #require(models))
+        let voice = Voice(pack: "en-ru-uk", language: "en")
+        let beam = try SpeechPass(voice, PackWeights(pack: voice.pack, files: files), beam: 4)
+        let samples = try await [Float](repeating: 0, count: 32 * SpeechPass.chunk) + self.say("Please send the invoice tomorrow.")
+        let detector = try #require(LanguageCheck(files: files))
+        // Simulate an empty beam, including a whole window of silence at the beginning.
+        var cancelled = false
+        #expect(throws: CancellationError.self) {
+            try beam.recover(in: samples, speechDuration: detector.speechDuration, unwanted: { cancelled }) { cancelled = true }
+        }
+        #expect(beam.result.words.isEmpty)
+        try beam.recover(in: samples, speechDuration: detector.speechDuration, unwanted: { false }) {}
+        #expect(beam.result.text.lowercased().contains("invoice"))
+        #expect(try #require(beam.result.words.first).start >= 31.9)
+    }
+
     @Test func listensForNamesInTheVocabulary() async throws {
         let speech = try await self.speech()
         let samples = try await self.say("Please ask Siobhan and Rohan about the invoice.")
@@ -234,5 +284,35 @@ private let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map 
             #expect(expected.packID == pack)
             #expect(try await self.dictate(samples, to: speech, utterance: utterance) == expected)
         }
+    }
+}
+
+struct SpeechGapTests {
+    typealias Piece = SpeechPass.Piece
+
+    @Test func onlyAddsMissingWordsBetweenTheSameNeighbours() {
+        let left = Piece(text: "Start,", start: 0, end: 1)
+        let right = Piece(text: "Finish.", start: 3, end: 4)
+        let words = [
+            Piece(text: "start", start: 1.04, end: 1.1),
+            Piece(text: "one", start: 1.2, end: 1.5),
+            Piece(text: "two", start: 2.1, end: 2.6),
+            Piece(text: "finish", start: 2.8, end: 2.9),
+        ]
+        let gap = SpeechGap(left: left, right: right, duration: 4)
+        #expect(gap.missing(in: words).map(\.text) == ["one", "two"])
+        #expect(gap.missing(in: Array(words.prefix(2))).isEmpty)
+        #expect(gap.missing(in: [left, right]).isEmpty)
+    }
+
+    @Test func joinedWordsAndParagraphsKeepTheirTiming() {
+        let words = [
+            Piece(text: "昨日", start: 0, end: 0.5, join: true),
+            Piece(text: "\n", start: 0.5, end: 0.5, join: true),
+            Piece(text: "今日", start: 1, end: 1.5, join: true),
+        ]
+        let gap = SpeechGap(left: nil, right: nil, duration: 2)
+        #expect(gap.missing(in: words).map(\.text) == ["昨日", "\n", "今日"])
+        #expect(gap.missing(in: Array(words.prefix(2))).isEmpty)
     }
 }

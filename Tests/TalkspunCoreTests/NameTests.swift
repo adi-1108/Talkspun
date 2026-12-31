@@ -15,22 +15,47 @@ struct NameTests {
     @Test func cleanEnglishStaysAsWritten() throws {
         let root = TextTests.fixture.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let entries = Self.names.map { VocabularyEntry(written: $0) }
+        let products = [
+            "Stripe", "Notion", "Linear", "Canva", "Slack", "Vercel", "Claude", "Cursor", "Figma", "Zoom", "Loom",
+            "Asana", "Supabase", "Airtable", "Klaviyo", "OpenAI", "Shopify", "Razorpay", "HubSpot", "Anthropic",
+        ]
+        let entries = (Self.names + products).map { VocabularyEntry(written: $0) }
         let finisher = TextFinisher()
         var preferences = Preferences(), count = 0, changes = [String]()
         preferences.cleanup = false
         preferences.spokenSymbols = false
+        func check(_ text: String) {
+            let result = finisher.finish(text, language: "en", destination: Destination(), vocabulary: entries, preferences: preferences)
+            count += 1
+            if text != result { changes.append("\(text) → \(result)") }
+        }
         for file in ["held-out", "unseen"] {
             let examples = try String(contentsOf: root.appending(path: "bench/cleanup/\(file).tsv"), encoding: .utf8)
             for line in examples.split(separator: "\n") {
                 let text = String(try #require(line.split(separator: "\t").last))
-                let result = finisher.finish(text, language: "en", destination: Destination(), vocabulary: entries, preferences: preferences)
-                count += 1
-                if text != result { changes.append("\(text) → \(result)") }
+                check(text)
             }
         }
         #expect(count >= 3500)
+        check("The website and email work online. My laptop has a podcast app, an inbox and a login.")
+        check("The smartphone blog reviews software for the startup dashboard.")
+        // Public audio sets are optional in a fresh checkout.
+        struct Reference: Decodable { let text: String }
+        let decoder = JSONDecoder()
+        for set in ["conversation", "disfluency", "test-clean", "test-other"] {
+            let url = root.appending(path: "bench/data/\(set).jsonl")
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") {
+                check(try decoder.decode(Reference.self, from: Data(line.utf8)).text)
+            }
+        }
         #expect(changes.isEmpty, "\(changes.count) of \(count): \(changes.prefix(10))")
+    }
+
+    @Test func currentWordsAreNotMisspelledNames() {
+        let matcher = NameMatcher(["Websire", "Emall", "Invox", "Podcost", "Lapton", "Startop"].map { VocabularyEntry(written: $0) })
+        let note = "Visit the website, email the startup and find the podcast in the inbox on my laptop."
+        #expect(matcher.apply(to: note, keeping: []) == note)
     }
 
     @Test func aNameCanStandAlone() {

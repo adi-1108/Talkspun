@@ -3,7 +3,7 @@ import Foundation
 // Find the boundaries before cleanup. In particular, a correction in one item must never reach back into another.
 struct SpokenLists {
     private enum Kind: Equatable {
-        case bullet, numbered(String), line, paragraph, end
+        case bullet, mention, numbered(String), line, paragraph, end
     }
 
     private struct Mark {
@@ -44,14 +44,27 @@ struct SpokenLists {
             let mark = candidates[index]
             index += 1
             switch mark.kind {
+            case .mention: continue
             case .line, .paragraph, .end:
                 if listing || (mark.kind != .end && mark.clause) {
                     accepted.append(mark)
                     listing = false
                 }
             case .bullet, .numbered:
-                guard mark.number <= 1, mark.clause || self.heading(String(text[..<mark.range.lowerBound].suffix(60)).trimmed) else { continue }
-                var run = [mark]
+                // "Bullet point spacing and the bullet point style" describes the marks themselves.
+                if mark.kind == .bullet, index < candidates.count, candidates[index].kind == .mention { continue }
+                var run: [Mark] = []
+                if index == 1, mark.kind == .numbered("number"), mark.number == 2,
+                   index < candidates.count, candidates[index].kind == mark.kind, candidates[index].number == 3,
+                   self.firstItem(text[..<mark.range.lowerBound], boundary: mark.clause) {
+                    // The model can lose "number one" but keep the whole first item.
+                    run.append(Mark(kind: mark.kind, range: text.startIndex..<text.startIndex, clause: true, number: 1, minimum: 3))
+                } else {
+                    let repeated = mark.kind == .bullet && mark.minimum == 1 && index < candidates.count
+                        && candidates[index].kind == .bullet && candidates[index].minimum == 1
+                    guard mark.number <= 1, mark.clause || repeated || self.heading(String(text[..<mark.range.lowerBound].suffix(60)).trimmed) else { continue }
+                }
+                run.append(mark)
                 while index < candidates.count {
                     let next = candidates[index]
                     guard next.kind == mark.kind, next.number == 0 || next.number == run.count + 1 else { break }
@@ -73,7 +86,14 @@ struct SpokenLists {
         return accepted.isEmpty ? nil : Self(text: text, marks: accepted)
     }
 
-    // Repeated commands can stand in for a pause. The first one always needs a real boundary.
+    private static func firstItem(_ prefix: Substring, boundary: Bool) -> Bool {
+        let item = String(prefix).trimmed.trimmingEnd { ",;.!?".contains($0) }
+        let words = item.split(whereSeparator: \.isWhitespace)
+        guard let first = words.first, words.count <= 8, !self.heading(item),
+              !item.contains(where: { $0.isNewline || ",;:.!?".contains($0) }) else { return false }
+        return boundary || self.actions.contains(first.lowercased())
+    }
+
     private static func read(_ text: String, at range: Range<String.Index>) -> Mark? {
         let left = text[..<range.lowerBound].reversed().drop(while: \.isBlank)
         let clause = left.first.map { $0.isNewline || ",;:.!?—".contains($0) } ?? true
@@ -98,9 +118,11 @@ struct SpokenLists {
                 guard !["bullet", "dash", "next", "bulletpoint"].contains(next) else { return nil }
                 return Mark(kind: .bullet, range: range.upperBound..<range.upperBound, clause: true, number: 0, minimum: 2)
             }
-            if !clause && ["a", "the", "this", "that", "one", "literal"].contains(previous) { return nil }
-            if first == "dash" && ["to", "out", "over", "off", "across"].contains(next) { return nil }
             let explicit = first == "bulletpoint" || (first == "bullet" && last == "point")
+            if !clause && ["a", "the", "this", "that", "each", "every", "one", "literal"].contains(previous) {
+                return explicit ? mark(.mention) : nil
+            }
+            if first == "dash" && ["to", "out", "over", "off", "across"].contains(next) { return nil }
             if ["is", "was"].contains(next) { return nil }
             if !explicit && ["hit", "went", "train", "trains", "hole", "holes", "proof"].contains(next) { return nil }
             return mark(.bullet, explicit ? 1 : 2)
@@ -136,7 +158,7 @@ struct SpokenLists {
             if item {
                 part = Self.item(part, heard: heard)
             } else if heading, Self.heading(heard) {
-                part = part.trimmingEnd { ".,:".contains($0) } + ":"
+                part = part.trimmingEnd { ".,:?!".contains($0) } + ":"
             }
             result += part
         }

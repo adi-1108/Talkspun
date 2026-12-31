@@ -7,6 +7,7 @@ struct NameMatcher {
         let written: String
         let letters: [UInt8]
         let sound: [UInt8]
+        let parts: [String]
     }
 
     private static let word = NSRegularExpression.fixed(#"\b[\p{Latin}\p{M}]+\b"#)
@@ -19,7 +20,8 @@ struct NameMatcher {
             guard Self.spelling.matches(entry.written).count == 1 else { continue }
             let letters = Self.letters(entry.written.filter(\.isLetter))
             guard let first = Self.initial(letters), letters.count <= 40 else { continue }
-            self.names[first, default: []].append(Name(written: entry.written, letters: letters, sound: Self.sound(letters)))
+            let parts = entry.written.lowercased().components(separatedBy: " ")
+            self.names[first, default: []].append(Name(written: entry.written, letters: letters, sound: Self.sound(letters), parts: parts))
         }
     }
 
@@ -50,21 +52,24 @@ struct NameMatcher {
                 var ordinary: Bool?
                 for name in candidates {
                     let length = name.letters.count
-                    let limit = length >= 10 ? 3 : length >= 6 ? 2 : length >= 5 ? 1 : 0
+                    // A matching initial sound can cost a letter change of its own.
+                    let changedInitial = letters.first != name.letters.first
+                    let limit = length >= 10 || (length >= 6 && changedInitial) ? 3 : length >= 6 ? 2 : length >= 5 ? 1 : 0
                     guard abs(length - letters.count) <= limit else { continue }
                     let distance = Self.distance(letters[...], name.letters[...], limit: limit)
-                    guard distance <= limit else { continue }
                     if distance == 0 {
                         // "We are" is weak evidence for Weare, as is "may" for May.
-                        if parts.count > 1, length < 7, parts.joined(separator: " ") != name.written.lowercased(),
+                        let acronym = part.count >= 2 && part.allSatisfy(\.isUppercase) && name.written.hasSuffix(part)
+                        if parts.count > 1, length < 7, parts != name.parts, !acronym,
                            parts.allSatisfy(EnglishWords.contains) { continue }
-                        if parts.count == 1, part.first?.isLowercase == true, parts[0] == name.written.lowercased(),
-                           EnglishWords.hasLowercaseEntry(parts[0]) { continue }
-                        guard length > 3 || parts.joined(separator: " ") == name.written.lowercased() else { continue }
+                        if parts.count == 1, parts == name.parts, EnglishWords.hasLowercaseEntry(parts[0]) { continue }
+                        guard length > 3 || parts == name.parts else { continue }
                     } else {
-                        if distance > 1 {
+                        if distance > limit {
+                            guard Self.fullName(parts, matches: name.parts) else { continue }
+                        } else if distance > 1 {
                             if sound == nil { sound = Self.sound(letters) }
-                            guard sound == name.sound else { continue }
+                            guard sound == name.sound || Self.fullName(parts, matches: name.parts) else { continue }
                         }
                         // Never consume a neighbouring "a", "in", etc. just to get a little closer.
                         guard parts.count == 1 || parts.allSatisfy({ $0.utf8.count >= 3 }) else { continue }
@@ -98,20 +103,41 @@ struct NameMatcher {
     }
 
     private static func initial(_ letters: [UInt8]) -> UInt8? {
-        letters.starts(with: "ph".utf8) ? UInt8(ascii: "f") : letters.first
+        guard let first = letters.first else { return nil }
+        return self.consonant(first, before: letters.dropFirst().first)
+    }
+
+    private static func consonant(_ letter: UInt8, before next: UInt8?) -> UInt8 {
+        switch letter {
+        case UInt8(ascii: "c"): return next == UInt8(ascii: "e") || next == UInt8(ascii: "i") ? UInt8(ascii: "s") : UInt8(ascii: "k")
+        case UInt8(ascii: "z"): return UInt8(ascii: "s")
+        case UInt8(ascii: "p") where next == UInt8(ascii: "h"): return UInt8(ascii: "f")
+        default: return letter
+        }
+    }
+
+    /// One exact half of a full name can vouch for a less certain spelling of the other half.
+    private static func fullName(_ heard: [String], matches written: [String]) -> Bool {
+        guard heard.count == 2, written.count == 2,
+              let anchor = (0...1).first(where: { heard[$0] == written[$0] && heard[$0].count >= 4 }) else { return false }
+        let other = 1 - anchor
+        guard written[other].count >= 6, heard[other].count >= 5, !EnglishWords.contains(heard[other]) else { return false }
+        func key(_ part: String) -> [UInt8] { self.sound(self.letters(part)).filter { $0 != UInt8(ascii: "a") } }
+        let a = key(heard[other]), b = key(written[other])
+        return min(a.count, b.count) >= 3 && a.first == b.first && self.distance(a[...], b[...], limit: 1) <= 1
     }
 
     /// Variant vowels, doubled letters and aspirated consonants are common in transcribed names.
     /// This key can confirm a near spelling, never choose a name by itself.
     private static func sound(_ letters: [UInt8]) -> [UInt8] {
         var result: [UInt8] = []
-        for letter in letters {
-            let vowel = UInt8(ascii: "a")
-            let next = "aeiouy".utf8.contains(letter) ? vowel : letter
-            if next == UInt8(ascii: "h"), let last = result.last, last != vowel {
-                if last == UInt8(ascii: "p") { result[result.count - 1] = UInt8(ascii: "f") }
-                continue
-            }
+        for (index, letter) in letters.enumerated() {
+            if letter == UInt8(ascii: "h"), index > 0 { continue }
+            // An unstressed "er" often comes back as "a".
+            let following = letters.dropFirst(index + 1).first
+            if letter == UInt8(ascii: "r"), index > 0, letters[index - 1] == UInt8(ascii: "e"),
+               let following, !"aeiouy".utf8.contains(following) { continue }
+            let next = "aeiouy".utf8.contains(letter) ? UInt8(ascii: "a") : self.consonant(letter, before: following)
             if result.last != next { result.append(next) }
         }
         return result
@@ -135,9 +161,15 @@ struct NameMatcher {
 /// If it is unavailable, require the letters to agree exactly.
 private enum EnglishWords {
     private static let words = try? Data(contentsOf: URL(fileURLWithPath: "/usr/share/dict/words"), options: .alwaysMapped)
+    private static let extra: Set<String> = [
+        "app", "blog", "bluetooth", "chatbot", "database", "download", "email", "emoji", "hashtag", "hotspot",
+        "inbox", "internet", "laptop", "online", "pixel", "playlist", "plugin", "podcast", "reboot", "selfie",
+        "senor", "senora", "smartphone", "smartwatch", "startup", "webcam", "website", "wifi",
+    ]
 
     static func contains(_ word: String) -> Bool {
         if self.lookup(word) { return true }
+        if word.hasSuffix("in"), self.lookup(word + "g") { return true }
         for suffix in ["s", "es", "ed", "ing"] where word.hasSuffix(suffix) {
             let stem = String(word.dropLast(suffix.count))
             if self.lookup(stem) || self.lookup(stem + "e") { return true }
@@ -148,6 +180,7 @@ private enum EnglishWords {
     static func hasLowercaseEntry(_ word: String) -> Bool { self.lookup(word, lowercaseOnly: true) }
 
     private static func lookup(_ word: String, lowercaseOnly: Bool = false) -> Bool {
+        if self.extra.contains(word) { return true }
         guard let words, !words.isEmpty else { return true }
         return words.withUnsafeBytes { bytes in
             let lines = bytes.bindMemory(to: CChar.self)

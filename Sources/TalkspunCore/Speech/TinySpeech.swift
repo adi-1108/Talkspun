@@ -249,9 +249,14 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
             guard choice.needsCheck else { return try self.pass(over: samples, guess, for: purpose) }
             // The language check alone decides, exactly as if it ran first. It takes up to 40 ms, so decode in the
             // likely language meanwhile: usually it is the right one.
+            // Load before sharing the immutable detector with the pass.
+            self.loadLanguageCheck()
+            let detector = self.languageCheck
             let check = CheckResult()
             let group = DispatchGroup()
-            DispatchQueue.global(qos: .userInitiated).async(group: group) { check.finish(self.voice(in: samples, among: choice)) }
+            DispatchQueue.global(qos: .userInitiated).async(group: group) {
+                check.finish(detector?.voice(in: samples, among: choice) ?? choice.usual)
+            }
             let attempt = Result { try self.pass(over: samples, guess, for: purpose) { check.rulesOut(guess) } }
             group.wait() // Also after an error: the check uses models this lock protects.
             let voice = check.voice ?? guess
@@ -286,7 +291,7 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
                       abandon: () -> Bool = { false }) throws -> RecognizedSpeech {
         func unwanted() -> Bool {
             if case let .preview(epoch) = purpose, self.previewShouldYield(epoch) { return true }
-            return abandon()
+            return Task.isCancelled || abandon()
         }
         if unwanted() { throw CancellationError() }
         let pass: SpeechPass
@@ -308,6 +313,15 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
             }
         }
         pass.finish(unwanted: unwanted)
+        if unwanted() { throw CancellationError() }
+        if !purpose.isPreview {
+            try pass.recover(in: samples, speechDuration: {
+                self.loadLanguageCheck()
+                return self.languageCheck?.speechDuration(in: $0) ?? 0
+            }, unwanted: unwanted) {
+                if case .file = purpose { self.letDictationGoFirst() }
+            }
+        }
         if unwanted() { throw CancellationError() }
         return pass.result
     }
