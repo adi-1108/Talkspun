@@ -58,6 +58,28 @@ struct NameTests {
         #expect(matcher.apply(to: note, keeping: []) == note)
     }
 
+    @Test func distinctGivenNamesAndSpellingVariants() {
+        for (saved, heard) in [
+            ("Aditya", "Aditi and Adithi"), ("Kaveri Nair", "Kavita Nair and Kavitha Nair"),
+            ("Caroline", "Carolyn"), ("Christian", "Christine"), ("Kiran", "Karan"), ("Meena", "Meenu"),
+            ("Devaki", "Devika"), ("Rohan", "Ruhan"), ("Martin", "Martine"), ("Justin", "Justine"), ("Maria", "Mara"),
+        ] {
+            let matcher = NameMatcher([VocabularyEntry(written: saved)])
+            let text = "Ask \(heard) for a copy."
+            #expect(matcher.apply(to: text, keeping: []) == text)
+        }
+        for (saved, heard) in [
+            ("Catherine", "Kathryn"), ("Stephen", "Steven"), ("Siddharth", "Sidharth"), ("Shreya", "Shreeya"),
+            ("Hasan", "Hassan"), ("Hannah", "Hanna"), ("Grafana", "Grafanna"), ("Zomato", "Zomatto"),
+            ("Ananya", "Anannya"), ("Razorpay", "Razerpay"), ("Rishabh", "Rishab"), ("Siddharth", "Siddhart"),
+            ("Zerodha", "Zerodah"), ("Airtable", "Airtabel"), ("Asana", "Assana"),
+            ("Supabase", "Supa base"), ("Cloudflare", "Cloud flare"),
+        ] {
+            let matcher = NameMatcher([VocabularyEntry(written: saved)])
+            #expect(matcher.apply(to: "Ask \(heard) today.", keeping: []) == "Ask \(saved) today.")
+        }
+    }
+
     @Test func aNameCanStandAlone() {
         let entries = [VocabularyEntry(written: "Kaveri Nair"), VocabularyEntry(written: "Zerodha")]
         var preferences = Preferences()

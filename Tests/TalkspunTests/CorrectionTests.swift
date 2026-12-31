@@ -63,7 +63,7 @@ extension CorrectionTests {
     @Test func keepOnlyWordsThatCanBeRemembered() {
         let record = TranscriptRecord(text: "Ask Kaverry today", heard: "ask um Kavery today")
         #expect(Correction(record, edited: "Ask Kaveri today")?.spoken == "Kavery")
-        for (old, new) in [("the", "a"), ("there", "their")] {
+        for (old, new) in [("the", "a"), ("there", "their"), ("he's", "she's"), ("she’s here", "he’s here")] {
             #expect(Correction(TranscriptRecord(text: old, heard: old), edited: new) == nil)
         }
     }

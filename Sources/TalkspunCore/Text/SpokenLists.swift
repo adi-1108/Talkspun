@@ -3,16 +3,15 @@ import Foundation
 // Find the boundaries before cleanup. In particular, a correction in one item must never reach back into another.
 struct SpokenLists {
     private enum Kind: Equatable {
-        case bullet, mention, numbered(String), line, paragraph, end
+        case bullet, dash, shortBullet, next, numbered(String), line, paragraph, end
     }
 
     private struct Mark {
         let kind: Kind
         var range: Range<String.Index>
-        let clause: Bool
         let number: Int
-        let minimum: Int
         var isBreak: Bool { kind == .line || kind == .paragraph }
+        var isItem: Bool { !isBreak && kind != .end }
     }
 
     private let text: String
@@ -34,119 +33,243 @@ struct SpokenLists {
                 || text.mentions("number ") || text.mentions("step ") || text.mentions("point ")
                 || text.mentions("third") || text.mentions("one,") || text.mentions("one.")
                 || text.mentions("1.") || text.mentions("1,") else { return nil }
+        let matches = self.marker.ranges(in: text)
+        // Refuse the entire layout on pathological input. Thousands of tiny items would also
+        // mean thousands of separate calls to the cleanup model.
+        guard matches.count <= 256 else { return nil }
         let protected = ProtectedText.vocabularyRanges(in: text) + rules.commandExclusions(in: text)
-        let punctuated = text.contains { $0.isNewline || ",;:.!?".contains($0) }
-        let candidates = self.marker.ranges(in: text).compactMap { match -> Mark? in
+        let candidates = matches.compactMap { match -> Mark? in
             guard !protected.contains(where: match.overlaps), let range = Range(match, in: text) else { return nil }
-            return self.read(text, at: range, punctuated: punctuated)
+            return self.read(text, at: range)
         }
-        func adjacent(_ a: Mark, _ b: Mark) -> Bool {
-            text[a.range.upperBound..<b.range.lowerBound].allSatisfy(\.isWhitespace)
+        let parser = Self(text: text, marks: candidates)
+        let accepted = parser.commands()
+        return accepted.isEmpty ? nil : Self(text: text, marks: accepted)
+    }
+
+    private static func read(_ text: String, at range: Range<String.Index>) -> Mark? {
+        let token = text[range].lowercased()
+        let words = token.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        guard let first = words.first, let last = words.last else { return nil }
+        func mark(_ kind: Kind, _ number: Int = 0) -> Mark { Mark(kind: kind, range: range, number: number) }
+        if first == "new" { return mark(last == "line" ? .line : .paragraph) }
+        if last == "points" {
+            // Keep the heading in "Bullet points. Milk. Next bullet tea."
+            return Mark(kind: .bullet, range: range.upperBound..<range.upperBound, number: 0)
         }
-        var accepted: [Mark] = [], pending: [Mark] = []
-        var index = 0, listing = false
-        while index < candidates.count {
-            let mark = candidates[index]
-            let prefix = pending
-            pending = []
-            let followsCommand = !prefix.isEmpty || (accepted.last.map { adjacent($0, mark) } ?? false)
+        // A reference inside an item, e.g. "rewrite the last bullet point".
+        let left = text[..<range.lowerBound].reversed().drop(while: \.isBlank)
+        let previous = String(left.prefix(while: \.isLetter).reversed()).lowercased()
+        if self.ordinals.contains(previous) || ["a", "the", "each", "every", "last", "previous", "literal"].contains(previous) {
+            return nil
+        }
+        switch first {
+        case "end": return mark(.end)
+        case "next": return mark(.next)
+        case "dash": return mark(.dash)
+        case "bullet", "bulletpoint": return mark(last == "bullet" ? .shortBullet : .bullet)
+        default:
+            if let ordinal = self.ordinals.firstIndex(of: first) {
+                return token.last == "." || token.last == "," ? mark(.numbered("ordinal"), ordinal + 1) : nil
+            }
+            guard let value = Int(last) ?? self.numbers.firstIndex(of: last).map({ $0 + 1 }) else { return nil }
+            return mark(.numbered(words.count == 1 ? "bare" : first), value)
+        }
+    }
+
+    private func before(_ mark: Mark) -> String {
+        String(text[..<mark.range.lowerBound].suffix(80)).trimmingEnd(\.isBlank)
+    }
+
+    private func paused(_ mark: Mark) -> Bool {
+        text[mark.range].last.map { ".,:;".contains($0) } == true
+    }
+
+    private func adjacent(_ a: Mark, _ b: Mark) -> Bool {
+        text[a.range.upperBound..<b.range.lowerBound].allSatisfy(\.isWhitespace)
+    }
+
+    private func commands() -> [Mark] {
+        var result: [Mark] = [], index = 0
+        let plain = !text.contains { $0.isNewline || ",;:.!?".contains($0) }
+        let repeated = marks.filter { $0.isBreak && (plain || canOpen($0)) }.count > 1
+        while index < marks.count {
+            let first = marks[index]
+            let previous = index > 0 ? marks[index - 1] : nil
             index += 1
-            switch mark.kind {
-            case .mention: continue
-            case .end:
-                if listing { accepted.append(mark); listing = false }
-            case .line, .paragraph:
-                guard listing || mark.clause || followsCommand else { continue }
-                // A sequence of breaks needs a pause only on its outside edges.
-                let first = index - 1
-                while index < candidates.count, candidates[index].isBreak, adjacent(candidates[index - 1], candidates[index]) { index += 1 }
-                let last = candidates[index - 1]
-                let after = text[last.range.upperBound...].drop(while: \.isBlank)
-                let paused = text[last.range].last.map { ".,:;".contains($0) } == true
-                let boundary = after.first.map { $0.isUppercase || $0.isNewline || $0.isNumber || $0 == "$" } ?? true
-                if listing || paused || boundary || after.hasPrefix("https://") || after.hasPrefix("http://") {
-                    accepted += candidates[first..<index]
-                    listing = false
-                } else if index < candidates.count, adjacent(last, candidates[index]) {
-                    // The next marker supplies a boundary only if its list is accepted.
-                    pending = Array(candidates[first..<index])
+            if !first.isItem {
+                if first.isBreak && isCommand(first, repeated: repeated, plain: plain, listing: false) {
+                    result.append(first)
                 }
-            case .bullet, .numbered:
-                var run: [Mark] = []
-                if index == 1, mark.kind == .numbered("number"), mark.number == 2,
-                   index < candidates.count, candidates[index].kind == mark.kind, candidates[index].number == 3,
-                   self.firstItem(text[..<mark.range.lowerBound], boundary: mark.clause) {
-                    run.append(Mark(kind: mark.kind, range: text.startIndex..<text.startIndex, clause: true, number: 1, minimum: 3))
-                } else {
-                    let repeated = mark.kind == .bullet && mark.minimum == 1 && index < candidates.count
-                        && candidates[index].kind == .bullet && candidates[index].minimum == 1
-                        && self.singleBullet(text[mark.range.upperBound..<candidates[index].range.lowerBound])
-                    guard mark.number <= 1, mark.clause || followsCommand || repeated || listing
-                        || self.heading(String(text[..<mark.range.lowerBound].suffix(60)).trimmed) else { continue }
+                continue
+            }
+            // Consume the run even when its opener or numbering is invalid. A later marker
+            // cannot start a second attempt, nor supply a missing first item.
+            var run = [first], inside: [Int] = []
+            while index < marks.count {
+                let next = marks[index]
+                if next.kind == .end {
+                    if canOpen(next) || plain && Self.startsSentence(text[next.range.upperBound...]) { break }
+                } else if next.isBreak {
+                    inside.append(index)
+                } else if next.kind == first.kind || next.kind == .next && first.number == 0 && (plain || canOpen(next)) {
+                    if let last = run.last, first.number == 0 && adjacent(last, next) {
+                        run[run.count - 1].range = last.range.lowerBound..<next.range.upperBound
+                    } else { run.append(next) }
+                } else if next.number <= 1 && canOpen(next) {
+                    break
                 }
-                run.append(mark)
-                var cursor = index, count = run.count, valid = true
-                while cursor < candidates.count {
-                    let next = candidates[cursor]
-                    if next.kind == .end || next.kind == .mention { break }
-                    if next.isBreak {
-                        run.append(next)
-                    } else if next.kind == mark.kind {
-                        if next.number != 0 && next.number != count + 1 { valid = false; break }
-                        if next.kind == .bullet && next.minimum > 1 && mark.minimum > 1 && !next.clause && !listing { break }
-                        run.append(next)
-                        count += 1
-                    } else if next.kind == .bullet || mark.kind == .bullet && next.number == 1 && next.clause {
-                        break
-                    }
-                    // A different numbering style inside the item is content, e.g. "open page 1."
-                    cursor += 1
+                // Other styles can be words in the item, e.g. "install dash cam".
+                index += 1
+            }
+            let stop = index < marks.count ? marks[index].range.lowerBound : text.endIndex
+            if first.kind == .numbered("number"), first.number == 2, run.count >= 2, result.isEmpty,
+               Self.firstItem(text[..<first.range.lowerBound], boundary: before(first).last.map { ",.!?".contains($0) } == true) {
+                run.insert(Mark(kind: first.kind, range: text.startIndex..<text.startIndex, number: 1), at: 0)
+            }
+            // A repeated or abandoned bullet is a restart, not an empty item.
+            var trailing: Mark?
+            if let last = run.last, run.count > 1, last.number == 0, text[last.range.upperBound..<stop].allSatisfy(\.isWhitespace) {
+                trailing = Mark(kind: .end, range: run.removeLast().range, number: 0)
+            }
+            let prefix = previous.flatMap { $0.isBreak && canOpen($0) && adjacent($0, first) ? $0 : nil }
+            let end = run.count == 1 ? inside.first.map { marks[$0].range.lowerBound } : nil
+            let accepted = accepts(run, until: end ?? trailing?.range.lowerBound ?? stop, followsBreak: prefix != nil)
+            if accepted {
+                if let prefix, result.last?.range != prefix.range { result.append(prefix) }
+                result += run
+                if let trailing { result.append(trailing) }
+            }
+            for i in inside {
+                let mark = marks[i]
+                let between = accepted && i + 1 < index && marks[i + 1].isItem && adjacent(mark, marks[i + 1])
+                if isCommand(mark, repeated: repeated, plain: plain, listing: accepted, between: between) {
+                    result.append(mark)
                 }
-                while run.last?.isBreak == true { run.removeLast() }
-                guard valid, count >= mark.minimum || (listing && mark.kind == .bullet) else { continue }
-                // Repeated capitalised nouns ("Dash called. Dash left.") are not commands.
-                if mark.kind == .bullet, mark.minimum > 1,
-                   run.allSatisfy({ $0.isBreak || ["Dash", "Bullet"].contains(text[$0.range]) }) { continue }
-                if mark.kind == .bullet, count == 1 {
-                    if cursor < candidates.count && candidates[cursor].kind == .mention { continue }
-                    let end = index < candidates.count ? candidates[index].range.lowerBound : text.endIndex
-                    guard self.singleBullet(text[mark.range.upperBound..<end]) else { continue }
-                }
-                let end = cursor < candidates.count ? candidates[cursor].range.lowerBound : text.endIndex
-                if mark.kind == .bullet {
-                    var merged: [Mark] = []
-                    for item in run {
-                        if let last = merged.last, last.kind == .bullet && item.kind == .bullet && adjacent(last, item) {
-                            merged[merged.count - 1].range = last.range.lowerBound..<item.range.upperBound
-                        } else { merged.append(item) }
-                    }
-                    run = merged
-                    if let last = run.last, text[last.range.upperBound..<end].allSatisfy(\.isWhitespace) {
-                        if run.count == 1 { continue }
-                        run[run.count - 1] = Mark(kind: .end, range: last.range, clause: true, number: 0, minimum: 1)
-                    }
-                } else {
-                    guard zip(run, run.dropFirst().map(\.range.lowerBound) + [end]).allSatisfy({ item, stop in
-                        if item.isBreak { return true }
-                        let body = text[item.range.upperBound..<stop]
-                        // A bare count is weak evidence if another sentence begins before the next number.
-                        if item.kind == .numbered("bare"), String(body).trimmed.contains(". ") { return false }
-                        return body.contains(where: \.isLetter)
-                    }) else { continue }
-                }
-                index = cursor
-                while index > 0, candidates[index - 1].isBreak { index -= 1 }
-                accepted += prefix
-                accepted += run
-                listing = true
+            }
+            if accepted, index < marks.count, marks[index].kind == .end {
+                result.append(marks[index])
+                index += 1
             }
         }
-        return accepted.isEmpty ? nil : Self(text: text, marks: accepted)
+        return result.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    private func canOpen(_ mark: Mark) -> Bool {
+        let prefix = before(mark)
+        guard let last = prefix.last else { return true }
+        if last == ".", let title = prefix.split(separator: " ").last,
+           ["mr.", "ms.", "mrs.", "dr.", "prof."].contains(title.lowercased()) { return false }
+        if last.isNewline || ".!?:".contains(last) { return true }
+        if mark.isItem && (Self.heading(prefix.trimmed) || prefix.lowercased().hasSuffix(" these")) { return true }
+        return ",;".contains(last) && (paused(mark) || mark.kind == .next)
+    }
+
+    private func accepts(_ run: [Mark], until end: String.Index, followsBreak: Bool) -> Bool {
+        let first = run[0]
+        guard canOpen(first) || first.range.isEmpty || followsBreak else { return false }
+        let bodies = zip(run, run.dropFirst().map(\.range.lowerBound) + [end]).map { mark, stop in
+            text[mark.range.upperBound..<stop].drop(while: \.isWhitespace)
+        }
+        guard bodies.allSatisfy({ $0.contains { $0.isLetter || $0.isNumber } }) else { return false }
+        if run.count == 1 {
+            return first.kind == .bullet && !first.range.isEmpty && (followsBreak || Self.singleBullet(bodies[0]))
+        }
+        if first.number != 0 && !run.enumerated().allSatisfy({ $0.element.number == $0.offset + 1 }) { return false }
+        return !isProse(run, bodies)
+    }
+
+    /// Repeated subjects and labels can look like instructions. Check the parallel clauses
+    /// together, without requiring a particular verb to start a real list.
+    private func isProse(_ run: [Mark], _ bodies: [Substring]) -> Bool {
+        let kind = run[0].kind
+        let starts = bodies.map { $0.prefix(while: \.isLetter).lowercased() }
+        if kind == .bullet {
+            // "Bullet point three contradicts bullet point five" refers to existing items.
+            return starts.allSatisfy(Self.numbers.contains) && bodies.last?.split(whereSeparator: \.isWhitespace).count == 1
+        }
+        if kind == .next { return bodies.allSatisfy { $0.split(whereSeparator: \.isWhitespace).count == 1 } }
+        if kind == .numbered("bare") || kind == .numbered("ordinal") {
+            let written = text[run[0].range].first?.isNumber == true && text[run[0].range].last == "."
+            return !written && run.count < 3 || bodies.contains { String($0).trimmed.contains(". ") }
+                || starts.filter { Self.subjects.contains($0) }.count >= 2
+                || starts.contains("thank") && starts.contains("please")
+        }
+        // With no pause, the markers themselves can be the subjects of parallel
+        // clauses ("Dash called. Dash left.", "Step 1 takes ... while step 2 runs ...").
+        func predicate(_ word: String) -> Bool { Self.predicates.contains(word) || word.count > 3 && word.hasSuffix("ed") }
+        let predicates = starts.allSatisfy(predicate)
+        let thirdPerson = starts.allSatisfy { $0.hasSuffix("s") || predicate($0) }
+        let multiword = bodies.contains { String($0).trimmed.contains(" ") }
+        if kind == .dash || kind == .shortBullet {
+            if kind == .shortBullet && starts.allSatisfy({ $0 == "train" || $0 == "trains" }) { return true }
+            if kind == .dash && starts.first == "to" { return true }
+            if paused(run[0]) && !paused(run[1]) && bodies[0].contains(",") { return true }
+            guard run.allSatisfy({ text[$0.range].first?.isUppercase == true && !paused($0) }) else { return false }
+            return predicates || thirdPerson && multiword
+                || bodies.contains { $0.contains(" is ") || $0.contains(" are ") || $0.contains(" were ") }
+        }
+        let status: Set = ["done", "pending", "complete", "failed", "easy", "hard", "excellent", "poor"]
+        if starts.allSatisfy(status.contains), bodies.allSatisfy({ !$0.prefix(while: { $0 != "." }).contains(" ") }) { return true }
+        guard run.allSatisfy({ !paused($0) }) else { return false }
+        if kind == .numbered("point"), starts.allSatisfy({ SmallNumbers.units.contains($0) || $0 == "mg" || $0 == "percent" }) {
+            return true
+        }
+        if bodies.dropLast().contains(where: { String($0).trimmed.hasSuffix(", and") }) { return true }
+        return predicates || thirdPerson && multiword || starts.contains("of") || starts.contains("and")
+            || starts.first == "in" && starts.contains("is") || starts.contains("foot")
+            || starts.contains("reason") || bodies.allSatisfy { $0.contains(" here.") || $0.contains(" only.") }
+            || starts.allSatisfy { $0 == starts.first } && bodies.allSatisfy { $0.contains(" is ") || $0.contains(", ") }
+    }
+
+    private static func startsSentence(_ text: Substring) -> Bool {
+        let word = text.drop(while: \.isWhitespace).prefix(while: \.isLetter).lowercased()
+        return word.isEmpty || subjects.contains(word) || ["thanks", "please", "regards"].contains(word)
+    }
+
+    private func isCommand(_ mark: Mark, repeated: Bool, plain: Bool, listing: Bool, between: Bool = false) -> Bool {
+        let left = before(mark).lowercased()
+        let right = text[mark.range.upperBound...].drop(while: \.isBlank)
+        let next = right.prefix(while: \.isLetter).lowercased()
+        let last = left.last
+        let sentence = last.map { $0.isNewline || ".!?—”»".contains($0) } ?? true
+        // A previous spoken break is also the start of a salutation.
+        let line = left.trimmingEnd { ",.".contains($0) }.components(separatedBy: "new line ").last ?? left
+        let greeting = Self.salutation(line.split(separator: ",").last.map { String($0).trimmed } ?? "")
+        if paused(mark) {
+            guard sentence || last == ":" || last == "," || last == ";" else { return false }
+            if repeated { return true }
+            if ["and", "or", "new"].contains(next) { return false }
+            if ["tab,", "comma,", "space,", "return,"].contains(where: left.hasSuffix) { return false }
+            if next == "old" || right.prefix(80).lowercased().contains(", old line") { return false }
+            return next != "then" || greeting || !left.hasPrefix("after ")
+        }
+        let previous = left.split(whereSeparator: \.isWhitespace).last ?? ""
+        // Unpaused title case can be a proper noun even when another command appears later.
+        if text[mark.range].hasSuffix("Line"), right.first?.isUppercase == true,
+           !repeated || !greeting { return false }
+        guard !["a", "the", "another", "that", "my", "our", "your", "their", "brand", "select", "literal", "says"].contains(previous),
+              !previous.hasSuffix("'s"), !previous.hasSuffix("’s"),
+              !["of", "about", "in", "for", "to", "is", "was", "means", "starts"].contains(next) else { return false }
+        if right.isEmpty { return sentence || plain && listing || last == "," }
+        if right.first?.isNumber == true || right.first == "$" || right.hasPrefix("http") { return sentence || last == ":" }
+        if (greeting || repeated) && last == "," && right.first?.isUppercase == true { return true }
+        if plain && (between || greeting || repeated && !listing) { return true }
+        if plain && (listing || mark.kind == .paragraph) { return Self.startsSentence(right) }
+        guard sentence || last == ":" else { return false }
+        return right.first?.isUppercase == true || right.first?.isNewline == true
+    }
+
+    private static func salutation(_ text: String) -> Bool {
+        let first = text.split(separator: " ").first ?? ""
+        return ["hi", "hello", "hey", "dear", "best", "regards", "thanks", "sincerely", "cheers"].contains(first)
+            || ["good morning", "good afternoon", "good evening", "warm regards", "kind regards", "thank you",
+                "talk soon", "many thanks", "yours truly"].contains(text)
     }
 
     private static let predicates: Set = [
         "am", "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "can", "could", "should",
-        "would", "will", "does", "did", "looks", "seems", "means", "gets", "starts", "comes", "went", "missed",
+        "would", "will", "does", "did", "looks", "seems", "means", "gets", "starts", "comes", "went", "missed", "took", "never", "left", "fell", "hit",
     ]
     private static let subjects: Set = ["i", "we", "he", "she", "it", "they", "you"]
 
@@ -159,103 +282,9 @@ struct SpokenLists {
     private static func firstItem(_ prefix: Substring, boundary: Bool) -> Bool {
         let item = String(prefix).trimmed.trimmingEnd { ",;.!?".contains($0) }
         let words = item.split(whereSeparator: \.isWhitespace)
-        guard let first = words.first, words.count <= 8, !self.heading(item),
+        guard let first = words.first, (2...8).contains(words.count), !self.heading(item),
               !item.contains(where: { $0.isNewline || ",;:.!?".contains($0) }) else { return false }
-        return boundary || self.actions.contains(first.lowercased())
-    }
-
-    private static func read(_ text: String, at range: Range<String.Index>, punctuated: Bool) -> Mark? {
-        let left = text[..<range.lowerBound].reversed().drop(while: \.isBlank)
-        let clause = left.first.map { $0.isNewline || ",;:.!?—\"”’»".contains($0) } ?? true
-        let previous = String(left.prefix(while: \.isLetter).reversed()).lowercased()
-        let right = text[range.upperBound...].drop(while: \.isWhitespace)
-        let next = right.prefix(while: \.isLetter).lowercased()
-        let token = text[range].lowercased()
-        let paused = token.last.map { ".,:;".contains($0) } == true
-        let words = token.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        guard let first = words.first, let last = words.last else { return nil }
-        func mark(_ kind: Kind, _ minimum: Int = 1, number: Int = 0) -> Mark {
-            Mark(kind: kind, range: range, clause: clause, number: number, minimum: minimum)
-        }
-        // Even in a list, a weak marker belongs to the item unless it starts a clause.
-        // Without punctuation, allow a trailing command or a return to a full sentence.
-        if first == "new" || first == "end", !clause {
-            let chained = first == "new" && (previous == "line" || previous == "paragraph")
-            guard !punctuated, chained || right.isEmpty || self.subjects.contains(next) else { return nil }
-        }
-        switch first {
-        case "new":
-            guard text[range].split(whereSeparator: \.isWhitespace).last?.first?.isUppercase != true,
-                  !["a", "the", "another", "this", "that", "each", "every", "my", "our", "your", "select", "literal", "says"].contains(previous),
-                  !["of", "about", "in", "for", "to", "is", "was", "means", "starts"].contains(next),
-                  paused || next != "i", token.last != "," || !["and", "or", "then"].contains(next) else { return nil }
-            if next == "new" {
-                let following = right.dropFirst(3).drop(while: \.isBlank).prefix(while: \.isLetter).lowercased()
-                guard following == "line" || following == "paragraph" else { return nil }
-            }
-            // A term in a comma-separated series, as in "space, tab, new line, ...".
-            if left.first == ",", token.last == ",", left.dropFirst().drop(while: \.isLetter).drop(while: \.isBlank).first == "," {
-                return nil
-            }
-            return mark(last == "line" ? .line : .paragraph)
-        case "end": return mark(.end)
-        case "bullet", "bulletpoint", "dash", "next":
-            // "Bullet points. Milk. Next bullet tea." keeps the heading and starts the first item after it.
-            if last == "points" {
-                guard !["bullet", "dash", "next", "bulletpoint"].contains(next) else { return nil }
-                return Mark(kind: .bullet, range: range.upperBound..<range.upperBound, clause: true, number: 0, minimum: 2)
-            }
-            let explicit = first == "bulletpoint" || (first == "bullet" && last == "point")
-            if !clause && (self.ordinals.contains(previous) ||
-                ["a", "the", "each", "every", "literal", "last", "previous", "another", "no"].contains(previous)) {
-                return explicit ? mark(.mention) : nil
-            }
-            if !explicit && (!clause || right.isEmpty) { return nil }
-            if first == "next" && left.isEmpty && !self.actions.contains(next) { return nil }
-            if !explicit && first != "next" && !paused && !self.actions.contains(next) {
-                let body = right.prefix { !",;:.!?".contains($0) && !$0.isNewline }
-                guard !body.contains(where: \.isWhitespace) else { return nil }
-            }
-            if first == "dash" && ["to", "out", "over", "off", "across"].contains(next) { return nil }
-            if explicit && !paused {
-                let second = right.drop(while: \.isLetter).drop(while: \.isBlank).prefix(while: \.isLetter).lowercased()
-                if self.predicates.contains(second) && !self.subjects.contains(next) { return mark(.mention) }
-            }
-            if self.predicates.contains(next) && !(explicit && next == "be") {
-                guard explicit, let end = right.firstIndex(where: { ".!?".contains($0) }), right[end] == "?",
-                      right[end...].dropFirst().drop(while: \.isWhitespace)
-                        .range(of: "bullet point", options: [.anchored, .caseInsensitive]) != nil else { return nil }
-            }
-            if next == "of" { return nil }
-            if !explicit && first != "next" && right.split(whereSeparator: \.isWhitespace).prefix(3).contains(where: {
-                self.predicates.contains($0.lowercased().trimmingCharacters(in: .punctuationCharacters))
-            }) { return nil }
-            if !explicit && ["hit", "went", "train", "trains", "hole", "holes", "proof"].contains(next) { return nil }
-            // "This bullet point" cannot open a list, but "do this bullet point do that" can continue one.
-            return mark(.bullet, explicit && previous != "this" && previous != "that" ? 1 : 2)
-        default:
-            guard !self.predicates.contains(next), next != "of", !SmallNumbers.units.contains(next),
-                  !["mg", "g", "mcg", "oz", "lb", "lbs", "ml", "percent", "percentage", "per", "million", "billion"].contains(next),
-                  right.first != "%", NumberWords.value(of: next) == nil else { return nil }
-            if right.first?.isNumber == true && !(first == "number" && token.last == ",") { return nil }
-            if let index = self.ordinals.firstIndex(of: first) {
-                guard !["of", "place", "thoughts", "time", "class", "grade"].contains(next),
-                      index != 0 || self.actions.contains(next),
-                      token.last == "." || token.last == "," else { return nil }
-                return mark(.numbered("ordinal"), 3, number: index + 1)
-            }
-            guard let value = Int(last) ?? self.numbers.firstIndex(of: last).map({ $0 + 1 }) else { return nil }
-            if words.count == 2 {
-                guard !["the", "a", "at", "on", "to", "from"].contains(previous) else { return nil }
-                // A label like "Step one: complete" also occurs in prose. Look for an instruction.
-                if clause && value == 1 && (!paused || token.last == ":") && !self.actions.contains(next) { return nil }
-                if first == "step" && ["foot", "feet"].contains(next) || first == "number" && next == "reason" { return nil }
-                return mark(.numbered(first), 2, number: value)
-            }
-            guard clause || first.first?.isNumber == true || self.actions.contains(next) else { return nil }
-            let written = token.last == "." && first.first?.isNumber == true
-            return mark(.numbered("bare"), written ? 2 : 3, number: value)
-        }
+        return boundary && !self.salutation(item.lowercased()) || self.actions.contains(first.lowercased())
     }
 
     private static let actions: Set = [
@@ -266,7 +295,7 @@ struct SpokenLists {
     func write(after preceding: String, finish: (String, String, Bool) -> String) -> String {
         var result = "", start = self.text.startIndex, item = false, listing = false
         let address = self.marks.count >= 2 && self.marks.allSatisfy { $0.kind == .line }
-            && self.text.first?.isNumber == true && self.text.suffix(5).allSatisfy(\.isNumber)
+            && self.text.first?.isNumber == true
         func append(until end: String.Index, heading: Bool) {
             let original = String(self.text[start..<end]).trimmed
             let heard = original.trimmingEnd { $0 == "," || $0 == ";" }
@@ -279,15 +308,13 @@ struct SpokenLists {
             }
             if part.hasSuffix(":.") || part.hasSuffix("—.") { part.removeLast() }
             if address && !heard.hasSuffix(".") && part.hasSuffix(".") { part.removeLast() }
-            if !item, !heading, original.hasSuffix(","), let first = heard.split(separator: " ").first?.lowercased(),
-               ["hi", "hello", "hey", "dear", "best", "regards", "thanks", "sincerely", "cheers"].contains(first)
-                || ["good morning", "warm regards", "kind regards", "thank you", "talk soon", "many thanks"].contains(heard.lowercased()) {
+            if !item, !heading, original.hasSuffix(","), Self.salutation(heard.lowercased()) {
                 part = part.trimmingEnd { "., ".contains($0) } + ","
             }
             result += part
         }
         for mark in self.marks {
-            let beginsItem = mark.kind == .bullet || mark.number > 0
+            let beginsItem = mark.isItem
             append(until: mark.range.lowerBound, heading: beginsItem)
             if beginsItem {
                 let previous = result.isEmpty ? preceding : result
@@ -308,7 +335,7 @@ struct SpokenLists {
         if text.last == ":" { return true }
         let words = text.lowercased().trimmingEnd { $0 == "." || $0 == "," }
         return words.split(separator: " ").count <= 6 && (words.hasPrefix("things to ") || words.hasSuffix(" list")
-            || words.hasSuffix("bullet points") || ["tasks", "shopping", "groceries", "agenda", "steps", "plan", "reminders"].contains(words))
+            || words.hasSuffix("bullet points") || words.hasSuffix(" notes") || ["tasks", "shopping", "groceries", "agenda", "steps", "plan", "reminders"].contains(words))
     }
 
     private static func item(_ text: String, heard: String) -> String {

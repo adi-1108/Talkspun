@@ -34,13 +34,13 @@ struct ReviewTests {
     }
 
     @Test func similarNamesAndContractions() {
-        for (heard, written) in [("Catherine", "Kathryn"), ("Steven", "Stephen"), ("Rowan Kulkarni", "Rohan Kulkarni"),
+        for (heard, written) in [("Catherine", "Kathryn"), ("Steven", "Stephen"),
                                  ("Arjun Meta", "Arjun Mehta"), ("Cloudflair", "Cloudflare"), ("Zero da", "Zerodha"),
                                  ("open ai", "OpenAI"), ("Try Open AI", "Try OpenAI")] {
             let name = written.replacingOccurrences(of: "Try ", with: "")
             #expect(finish(heard, entries: [.init(written: name)]) == written)
         }
-        for (heard, name) in [("Anika", "Anita"), ("Marya", "Marta"), ("Bryant", "Bryan")] {
+        for (heard, name) in [("Rowan Kulkarni", "Rohan Kulkarni"), ("Anika", "Anita"), ("Marya", "Marta"), ("Bryant", "Bryan")] {
             #expect(finish(heard, entries: [.init(written: name)]) == heard)
         }
         for mark in ["'", "’"] {

@@ -775,8 +775,8 @@ bullet point Brot, bullet point Butter
 
 ## Item boundaries
 @cleanup off
-bullet milk bullet bread
-dash rice dash beans
+bullet milk bullet bread => - Milk\n- Bread
+dash rice dash beans => - Rice\n- Beans
 bullet point first aid, bullet point two, no, three bandages => - First aid\n- Two, no, three bandages
 number one get two, number two get three => 1. Get two\n2. Get three
 Bullet points. Milk. Next bullet tea. => Bullet points:\n- Milk\n- Tea
@@ -962,3 +962,33 @@ Total due: new line $1,250 by Friday. => Total due:\n$1,250 by Friday.
 @cleanup off
 Balance: new line 530 => Balance:\n530
 Site: new line https://example.org => Site:\nhttps://example.org
+
+## Whole runs of markers
+@language en
+@cleanup off
+Step 1: preheat the oven. Step 2: mix the flour. => 1. Preheat the oven\n2. Mix the flour
+In our guide, step 1 explains setup. Step 2 explains billing.
+Number one launch the site number two hire a designer => 1. Launch the site\n2. Hire a designer
+Number one launch the site number two hire a designer number four revise the budget
+First, finish the report, second, call the bank, third, book the flights. => 1. Finish the report\n2. Call the bank\n3. Book the flights
+Bullet point revenue is up, bullet point churn is down => - Revenue is up\n- Churn is down
+Okay, bullet point revenue is up, bullet point churn is down.
+Bullet point can we raise prices, bullet point ask finance. => - Can we raise prices\n- Ask finance
+Bullet point rewrite the last bullet point on slide six bullet point export PDF => - Rewrite the last bullet point on slide six\n- Export PDF
+Dash oat milk, dash brown eggs, dash rye bread. => - Oat milk\n- Brown eggs\n- Rye bread
+Dash milk. Dash eggs. Dash bread. => - Milk\n- Eggs\n- Bread
+My dog Dash likes mud. Dash dislikes baths.
+Buy number two pencils, number three pencils and a ruler.
+
+## Short lines and letters
+@language en
+10 Downing Street, new line, London, new line, SW1A 2AA => 10 Downing Street\nLondon\nSW1A 2AA
+123 Main Street, new line, Boston, new line, MA 02110 => 123 Main Street\nBoston\nMA 02110
+Best regards, new line, Priya, new line, Talkspun. => Best regards,\nPriya\nTalkspun.
+Hi John, new line I wanted to follow up. => Hi John,\nI wanted to follow up.
+All done. New paragraph I will send the details. => All done.\n\nI will send the details.
+@cleanup off
+Milk, New Line, eggs, New Line, bread => Milk\neggs\nbread
+Wait, new line 42 has a typo.
+The studio was New Line Cinema.
+Use a comma, new line, tab, or space.

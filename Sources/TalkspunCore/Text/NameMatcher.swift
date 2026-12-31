@@ -56,22 +56,32 @@ struct NameMatcher {
                 lazy var originalCase = heard?.contains(source.substring(with: NSRange(start..<NSMaxRange(word)))) ?? true
                 lazy var sound = Self.sound(letters)
                 var ordinary: Bool?
-                lazy var knownName = parts.count == 1 && EnglishWords.isName(parts[0])
+                lazy var given = GivenNames.spelling[parts[0]]
+                lazy var firstCapital = source.substring(with: words[index]).first?.isUppercase == true
                 for name in candidates {
                     let length = name.letters.count
                     // A matching initial sound can cost a letter change of its own.
                     let changedInitial = letters.first != name.letters.first
                     let limit: Int
-                    if changedInitial && length >= 7 && knownName { limit = 4 }
+                    if changedInitial && length >= 7 && given != nil { limit = 4 }
                     else if length >= 10 || (length >= 6 && changedInitial) { limit = 3 }
-                    else { limit = length >= 6 ? 2 : length >= 5 ? 1 : 0 }
+                    else if length >= 6 || length == 5 && changedInitial { limit = 2 }
+                    else if length == 4 && letters.count == 5 && letters.last == letters.dropLast().last { limit = 1 }
+                    else { limit = length == 5 ? 1 : 0 }
                     guard abs(length - letters.count) <= limit else { continue }
+                    // Compare the given name before letting an exact surname vouch for the rest.
+                    let variant = given != nil && given == GivenNames.spelling[name.parts[0]]
+                    let singleVariant = variant && parts.count == 1 && name.parts.count == 1
+                    if given != nil && !variant { continue }
                     let distance = Self.distance(letters[...], name.letters[...], limit: limit)
-                    guard distance <= limit || Self.fullName(parts, matches: name.parts) else { continue }
+                    guard singleVariant || distance <= limit || Self.fullName(parts, matches: name.parts) else { continue }
                     if ordinary == nil { ordinary = parts.allSatisfy(EnglishWords.contains) }
                     if distance == 0 {
                         let acronym = part.count >= 2 && name.written.hasSuffix(part.uppercased())
-                        if ordinary == true && !(parts.count > 1 && (capitalized && originalCase || acronym)) { continue }
+                        // "Cloud flare" inside a sentence has a deliberate capital, "a cloud flare" does not.
+                        let standalone = NSMaxRange(word) == source.length
+                        let title = originalCase && (capitalized || firstCapital && (start > 0 || standalone))
+                        if ordinary == true && !(parts.count > 1 && (title || acronym)) { continue }
                         guard length > 3 || parts == name.parts else { continue }
                     } else {
                         let anchored = parts.count == 2 && name.parts.count == 2
@@ -80,27 +90,26 @@ struct NameMatcher {
                             || letters.last == UInt8(ascii: "e") && sound.dropLast().elementsEqual(name.sound)
                             || name.letters.last == UInt8(ascii: "e") && name.sound.dropLast().elementsEqual(sound)
                         if parts.count == 1 {
-                            guard sameSound, ordinary == false || knownName && capitalized && originalCase else { continue }
-                            // A different name can have the same sound key. Keep its vowel and consonant evidence.
-                            if knownName || capitalized && originalCase {
-                                if knownName {
-                                    guard name.parts.count == 1, EnglishWords.isName(name.parts[0]),
-                                          Self.ending(letters) == Self.ending(name.letters) else { continue }
-                                }
-                                if (knownName || distance > 1) && Self.firstVowel(letters) != Self.firstVowel(name.letters) { continue }
-                                if distance == 1 && letters.count > length {
-                                    let removed = letters[zip(letters, name.letters).prefix(while: ==).count]
-                                    guard "aeiouy".utf8.contains(removed) || !knownName && removed == UInt8(ascii: "h") else { continue }
-                                }
+                            if singleVariant {
+                                // Keep possessives: an establishment or someone else's name is often intentional.
+                                let stop = NSMaxRange(word)
+                                guard stop == source.length || !"'’".utf16.contains(source.character(at: stop)),
+                                      ordinary == false || capitalized && originalCase else { continue }
+                            } else {
+                                guard ordinary == false, !EnglishWords.isName(parts[0]) else { continue }
+                                // For unknown spellings allow adjacent swaps and a final aspiration.
+                                let swap = distance == 1 && letters.count == length && zip(letters, name.letters).filter(!=).count == 2
+                                let aspiration = letters == name.letters + [UInt8(ascii: "h")] || name.letters == letters + [UInt8(ascii: "h")]
+                                guard sameSound || swap || aspiration else { continue }
                             }
                         } else {
                             // Never borrow a neighbouring "a" or "in" to complete a name.
                             let split = name.parts.count == 1 && distance == 1 && sameSound && parts[0].count >= 3
-                                && part.count == 2 && originalCase && source.substring(with: words[index]).first?.isUppercase == true
+                                && part.count == 2 && originalCase && firstCapital
                             guard split || parts.allSatisfy({ $0.count >= 3 }) else { continue }
                             if ordinary == true && !split && !(anchored && capitalized && originalCase) { continue }
                         }
-                        if distance > 1 && !sameSound && !Self.fullName(parts, matches: name.parts) { continue }
+                        if distance > 1 && !singleVariant && !sameSound && !Self.fullName(parts, matches: name.parts) { continue }
                     }
                     let score = distance == 0 ? -length : distance
                     if let previous = best, previous.score <= score {
@@ -133,17 +142,6 @@ struct NameMatcher {
         return self.consonant(first, before: letters.dropFirst().first)
     }
 
-    private static func firstVowel(_ letters: [UInt8]) -> UInt8? {
-        letters.first { "aeiouy".utf8.contains($0) }
-    }
-
-    /// A trailing e after one consonant may be silent, as in Catherine, but not in Julie or Danielle.
-    private static func ending(_ letters: [UInt8]) -> UInt8? {
-        guard letters.count > 3, letters.last == UInt8(ascii: "e") else { return letters.last }
-        let previous = letters[letters.count - 2]
-        return "aeiouy".utf8.contains(previous) || letters[letters.count - 3] == previous ? letters.last : previous
-    }
-
     private static func consonant(_ letter: UInt8, before next: UInt8?) -> UInt8 {
         switch letter {
         case UInt8(ascii: "c"): return next == UInt8(ascii: "e") || next == UInt8(ascii: "i") ? UInt8(ascii: "s") : UInt8(ascii: "k")
@@ -172,8 +170,8 @@ struct NameMatcher {
             let following = letters.dropFirst(index + 1).first
             // An internal aspiration can vary (Harshitha), but a final h distinguishes names.
             if letter == UInt8(ascii: "h"), index > 0, following != nil { continue }
-            // An unstressed "er" often comes back as "a".
-            if letter == UInt8(ascii: "r"), index > 0, letters[index - 1] == UInt8(ascii: "e"),
+            // An unstressed "er" or "or" often comes back as "a".
+            if letter == UInt8(ascii: "r"), index > 0, "eo".utf8.contains(letters[index - 1]),
                let following, !"aeiouy".utf8.contains(following) { continue }
             if "aeiouy".utf8.contains(letter), following == UInt8(ascii: "r"), index + 3 < letters.count,
                index > 1, !"aeiouy".utf8.contains(letters[index - 1]),

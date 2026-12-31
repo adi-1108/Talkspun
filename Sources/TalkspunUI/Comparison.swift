@@ -317,13 +317,14 @@ struct Correction: Equatable {
         let end = positions[changed.upperBound - 1].map { $0 + 1 } ?? (tail == 0 ? heard.count : positions[changed.upperBound])
         guard let begin, let end, begin < end else { return nil }
         let phrase = heard[begin..<end].filter { !EnglishWords.fillers.contains($0.lowercased()) || $0 == $0.uppercased() }
-        guard (1...3).contains(phrase.count), !phrase.allSatisfy({ Self.functionWords.contains($0.lowercased()) }) else { return nil }
+        guard (1...3).contains(phrase.count) else { return nil }
         let spoken = phrase.joined(separator: " "), written = replacement.joined(separator: " ")
         func possessive(_ word: String) -> Bool { word.hasSuffix("'s") || word.hasSuffix("’s") }
         let suffix = possessive(spoken) && possessive(written) ? 2 : 0
         self.spoken = String(spoken.dropLast(suffix))
         self.written = String(written.dropLast(suffix))
-        guard self.spoken != self.written, self.spoken.contains(where: \.isLetter), self.written.contains(where: \.isLetter) else { return nil }
+        guard !self.spoken.lowercased().split(separator: " ").allSatisfy({ Self.functionWords.contains(String($0)) }),
+              self.spoken != self.written, self.spoken.contains(where: \.isLetter), self.written.contains(where: \.isLetter) else { return nil }
     }
 
     private static let functionWords = Set("""

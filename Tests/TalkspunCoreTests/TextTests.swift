@@ -66,6 +66,16 @@ struct TextTests {
         }
     }
 
+    @Test func denseMarkerRunsAreBounded() {
+        for phrase in ["bullet point can ", "bullet point is ", "dash a, "] {
+            let text = String(repeating: phrase, count: 65_536 / phrase.utf8.count)
+            let elapsed = ContinuousClock().measure {
+                #expect(SpokenLists.layout(text) == nil)
+            }
+            #expect(elapsed < .milliseconds(100), "Repeated \(phrase) took \(elapsed)")
+        }
+    }
+
     @Test func theFixtureFileIsReadInFull() {
         #expect(Self.sections.count > 30)
         #expect(Self.sections.map(\.examples.count).reduce(0, +) > 450)
