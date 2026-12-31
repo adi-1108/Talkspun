@@ -3,6 +3,14 @@ import Testing
 @testable import TalkspunUI
 
 struct CorrectionTests {
+    @Test func rememberTheNameWithoutItsPossessive() throws {
+        let record = TranscriptRecord(text: "Read Sidharth’s note.", heard: "Read Sidharth's note.")
+        let fix = try #require(Correction(record, edited: "Read Siddharth’s note."))
+        let entry = fix.entry(in: [])
+        #expect(entry.spoken == ["Sidharth"])
+        #expect(entry.written == "Siddharth")
+    }
+
     @Test func comparisonPreservesLinesAndNumbering() {
         let written = "Plan:\n1. Buy seeds\n2. Plant them\n\nWe can start."
         let diff = WordDiff(heard: "plan number one buy seeds number two plant them new paragraph we can start", written: written)

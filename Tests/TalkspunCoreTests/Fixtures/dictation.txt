@@ -722,7 +722,7 @@ bullet point tea => - Tea
 ## Spoken breaks
 new line => \n
 new paragraph => \n\n
-Hello, new line, world => Hello\nWorld
+Hello, new line, world => Hello,\nWorld
 I am ready. New paragraph. We can go now. => I am ready.\n\nWe can go now.
 We are ready. New line => We are ready.\n
 New line, please call me => \nPlease call me.
@@ -869,3 +869,96 @@ Use Phoneko and Sofina. => Use Foneko and Zofina.
 Rohan mentioned the invoice.
 Ask Priyanka directly.
 She has a super base for the soup.
+
+## Talking about formatting and numbered steps
+@cleanup off
+@language en
+In Python, new line, or backslash n, splits the string.
+Hit enter, new line, and the form submits automatically.
+Tab, new line, and space are all whitespace.
+New store, new line, new look, same prices.
+When editing in Word, new paragraph I usually leave blank.
+Wait, new line I thought was already handled by the sanitizer.
+Okay, bullet point format is fine, bullet point length should stay short.
+Wait, bullet point one is wrong, bullet point two is fine.
+Move bullet point two above bullet point one.
+The last bullet point repeats the first bullet point.
+For the UI, dash icons look cleaner, dash dividers feel heavy.
+In typography, dash width matters, dash spacing matters too.
+Look at the chart: point one shows the baseline, point two shows the regression.
+In our docs, step 1 covers local setup, step 2 covers deployment.
+In the game, number one covers the left wing, number two covers the right.
+Step 1 and step two take five minutes.
+Step one complete. Step two complete. Moving on.
+Number one fan here. Number two pencil only.
+My dog Dash loves the park, Dash hates the vet, Dash loves treats.
+Mr. Dash called. Dash wants a refund.
+First, thank you all for coming. Second, lunch is at noon. Third, please silence your phones.
+One, get up. Kids, two, get dressed, three, get out.
+Step one: complete. Step two: pending.
+Space, tab, new line, carriage return.
+Next bullet, please. Next bullet too.
+New Line Cinema produced it.
+@name New Line Cinema
+New Line Cinema produced it.
+
+## Commands inside list items
+@language en
+Bullet point fix new line rendering in markdown bullet point check tab width => - Fix new line rendering in markdown\n- Check tab width
+Bullet point delete that new paragraph before shipping bullet point fix typo => - Delete that new paragraph before shipping\n- Fix typo
+Bullet point fix bullet spacing on mobile bullet point align icons => - Fix bullet spacing on mobile\n- Align icons
+Bullet point replace double dash with em dash bullet point check quotes => - Replace double dash with em dash\n- Check quotes
+Bullet point explain the end of list behavior bullet point document edge cases => - Explain the end of list behavior\n- Document edge cases
+Number one, launch their new line. Number two, hire a designer. => 1. Launch their new line\n2. Hire a designer
+Bullet point, run the hundred meter dash, bullet point, stretch after => - Run the hundred meter dash\n- Stretch after
+Bullet point: fix the front end list view, bullet point, deploy the site. => - Fix the front end list view\n- Deploy the site
+Bullet point install dash cam. Bullet point wash car. => - Install dash cam\n- Wash car
+Bullet point send the year end list. Bullet point file taxes. => - Send the year end list\n- File taxes
+Bullet point did we renew the SSL certificate? Bullet point check DNS records => - Did we renew the SSL certificate?\n- Check DNS records
+Bullet point can we ship this on Friday? Bullet point confirm with QA => - Can we ship this on Friday?\n- Confirm with QA
+Bullet point be careful with nil pointers bullet point add assertions => - Be careful with nil pointers\n- Add assertions
+@name Dash
+Bullet point feed Dash. Bullet point walk Dash. => - Feed Dash\n- Walk Dash
+@vocabulary project team => Bullet Point
+Bullet point ask Bullet Point, bullet point thank Bullet Point => - Ask Bullet Point\n- Thank Bullet Point
+
+## Different names and ordinary words
+@language en
+@cleanup off
+@name Notion
+@name Shreya
+@name Datadog
+@name Claude
+@name Julia
+@name Daniel
+@name Maria
+@name Priya
+Pria is not a word I know.
+Ask Nitin if the staging build finished.
+Tell Shreyas we pushed the deadline to Friday.
+The datalog engine evaluates recursive rules quickly.
+Claudia sent the invoice yesterday.
+I talked to Clyde
+Julie and Mark are coming
+Danielle called
+Daniela booked
+Danielle Steele
+Marie is moving
+Mario fixed it
+Mariah sang
+
+## Pauses in correspondence
+Hey, new line, the files are ready. => Hey,\nThe files are ready.
+Hello, new line, the files are ready. => Hello,\nThe files are ready.
+Good morning, new line, the files are ready. => Good morning,\nThe files are ready.
+Cheers, new line, Sam => Cheers,\nSam.
+Warm regards, new line, Sam => Warm regards,\nSam.
+Kind regards, new line, Sam => Kind regards,\nSam.
+Thank you, new line, Sam => Thank you,\nSam.
+Talk soon, new line, Sam => Talk soon,\nSam.
+Many thanks, new line, Sam => Many thanks,\nSam.
+123 Main Street, new line, San Francisco, new line, CA 94105 => 123 Main Street\nSan Francisco\nCA 94105
+Total due: new line $1,250 by Friday. => Total due:\n$1,250 by Friday.
+@cleanup off
+Balance: new line 530 => Balance:\n530
+Site: new line https://example.org => Site:\nhttps://example.org

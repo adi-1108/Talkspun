@@ -16,13 +16,18 @@ struct VocabularyRules {
     }
 
     private let rules: [Rule]
+    private let spellings: [NSRegularExpression]
     let names: NameMatcher
 
-    func spokenRanges(in text: String) -> [NSRange] { self.rules.flatMap { $0.spoken.ranges(in: text) } }
+    func commandExclusions(in text: String) -> [NSRange] {
+        self.rules.flatMap { $0.spoken.ranges(in: text) } + self.spellings.flatMap { $0.ranges(in: text) }
+    }
 
     /// Longer phrases first, so "new york city" wins over "new york".
     init(_ entries: [VocabularyEntry]) {
         self.names = NameMatcher(entries)
+        // A saved "Dash" protects the name but leaves the command "dash" available.
+        self.spellings = entries.filter { !$0.written.trimmed.isEmpty }.map { Self.wholeWords($0.written, caseSensitive: true) }
         self.rules = entries.flatMap(Self.compile).sorted { $0.spoken.pattern.utf16.count > $1.spoken.pattern.utf16.count }
     }
 

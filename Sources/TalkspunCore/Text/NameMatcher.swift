@@ -80,8 +80,19 @@ struct NameMatcher {
                             || letters.last == UInt8(ascii: "e") && sound.dropLast().elementsEqual(name.sound)
                             || name.letters.last == UInt8(ascii: "e") && name.sound.dropLast().elementsEqual(sound)
                         if parts.count == 1 {
-                            if ordinary == true && !(knownName && capitalized && originalCase && sameSound) { continue }
-                            if (knownName || capitalized && letters.count <= 6) && !sameSound { continue }
+                            guard sameSound, ordinary == false || knownName && capitalized && originalCase else { continue }
+                            // A different name can have the same sound key. Keep its vowel and consonant evidence.
+                            if knownName || capitalized && originalCase {
+                                if knownName {
+                                    guard name.parts.count == 1, EnglishWords.isName(name.parts[0]),
+                                          Self.ending(letters) == Self.ending(name.letters) else { continue }
+                                }
+                                if (knownName || distance > 1) && Self.firstVowel(letters) != Self.firstVowel(name.letters) { continue }
+                                if distance == 1 && letters.count > length {
+                                    let removed = letters[zip(letters, name.letters).prefix(while: ==).count]
+                                    guard "aeiouy".utf8.contains(removed) || !knownName && removed == UInt8(ascii: "h") else { continue }
+                                }
+                            }
                         } else {
                             // Never borrow a neighbouring "a" or "in" to complete a name.
                             let split = name.parts.count == 1 && distance == 1 && sameSound && parts[0].count >= 3
@@ -122,6 +133,17 @@ struct NameMatcher {
         return self.consonant(first, before: letters.dropFirst().first)
     }
 
+    private static func firstVowel(_ letters: [UInt8]) -> UInt8? {
+        letters.first { "aeiouy".utf8.contains($0) }
+    }
+
+    /// A trailing e after one consonant may be silent, as in Catherine, but not in Julie or Danielle.
+    private static func ending(_ letters: [UInt8]) -> UInt8? {
+        guard letters.count > 3, letters.last == UInt8(ascii: "e") else { return letters.last }
+        let previous = letters[letters.count - 2]
+        return "aeiouy".utf8.contains(previous) || letters[letters.count - 3] == previous ? letters.last : previous
+    }
+
     private static func consonant(_ letter: UInt8, before next: UInt8?) -> UInt8 {
         switch letter {
         case UInt8(ascii: "c"): return next == UInt8(ascii: "e") || next == UInt8(ascii: "i") ? UInt8(ascii: "s") : UInt8(ascii: "k")
@@ -147,9 +169,10 @@ struct NameMatcher {
     private static func sound(_ letters: [UInt8]) -> [UInt8] {
         var result: [UInt8] = []
         for (index, letter) in letters.enumerated() {
-            if letter == UInt8(ascii: "h"), index > 0 && letters[index - 1] != UInt8(ascii: "t") { continue }
-            // An unstressed "er" often comes back as "a".
             let following = letters.dropFirst(index + 1).first
+            // An internal aspiration can vary (Harshitha), but a final h distinguishes names.
+            if letter == UInt8(ascii: "h"), index > 0, following != nil { continue }
+            // An unstressed "er" often comes back as "a".
             if letter == UInt8(ascii: "r"), index > 0, letters[index - 1] == UInt8(ascii: "e"),
                let following, !"aeiouy".utf8.contains(following) { continue }
             if "aeiouy".utf8.contains(letter), following == UInt8(ascii: "r"), index + 3 < letters.count,
