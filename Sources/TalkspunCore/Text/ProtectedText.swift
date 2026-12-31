@@ -17,6 +17,14 @@ enum ProtectedText {
         return self.enclosed.ranges(in: input).allSatisfy { output.mentions(source.substring(with: $0)) }
     }
 
+    private static let identifiers = NSRegularExpression.fixed(
+        #"(?<!\S)\S*[/\\]\S*|\b[\w-]+(?:\.[\w-]{2,})+\b(?:[?#]\S*)?|\bliteral[\s,:“"]+[\p{L}\p{M}\d_'-]+"#
+    )
+
+    static func vocabularyRanges(in text: String) -> [NSRange] {
+        self.ranges(in: text) + self.identifiers.ranges(in: text) + self.enclosed.ranges(in: text)
+    }
+
     static func ranges(in text: String) -> [NSRange] {
         let end = text.utf16.count
         var ranges = self.links.ranges(in: text)

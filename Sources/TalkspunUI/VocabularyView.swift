@@ -1,4 +1,4 @@
-// Names and terms the speech model cannot know: "When I say … write …", as a sentence to fill in.
+// Start with the right spelling. A mishearing can always be added later.
 import SwiftUI
 import TalkspunModel
 
@@ -13,8 +13,8 @@ struct VocabularyView: View {
     @WrapperState private var focusRequest = 0
     /// Why the last entry was not saved.
     @WrapperState private var problem: String?
-    /// Where the second field starts, so the entries below line up with the sentence.
-    @WrapperState private var writtenColumn: CGFloat = 480
+    /// Where the second field starts, so the entries below line up with the fields.
+    @WrapperState private var spokenColumn: CGFloat = 480
 
     var body: some View {
         ScrollView {
@@ -39,24 +39,28 @@ struct VocabularyView: View {
     private var draft: VocabularyEntry? {
         let spoken = self.spoken.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let written = self.written.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !spoken.isEmpty, !written.isEmpty else { return nil }
+        guard !written.isEmpty, !self.caseSensitive || !spoken.isEmpty else { return nil }
         return VocabularyEntry(id: self.editing ?? UUID(), spoken: spoken, written: written, caseSensitive: self.caseSensitive)
     }
 
     private var editor: some View {
         let size: CGFloat = self.page.width < 860 ? 22 : 26
         return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("When I say").fixedSize()
-                RuledField(prompt: "merry gold lane", text: self.$spoken, size: size, weight: .medium,
-                           focusRequest: self.focusRequest, submit: self.save)
-                    .accessibilityLabel("Spoken words, separated by commas")
-                Text("write").fixedSize()
-                RuledField(prompt: "Marigold Lane", text: self.$written, size: size, weight: .medium, submit: self.save)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("editor")).minX } action: { self.writtenColumn = $0 }
-                    .accessibilityLabel("Written text")
+            HStack(alignment: .firstTextBaseline, spacing: 32) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Right spelling")
+                    RuledField(prompt: "Marigold Lane", text: self.$written, size: size, weight: .medium,
+                               focusRequest: self.focusRequest, submit: self.save)
+                        .accessibilityLabel("Right spelling")
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Heard as (optional)")
+                    RuledField(prompt: "merry gold lane", text: self.$spoken, size: size, weight: .medium, submit: self.save)
+                        .accessibilityLabel("Heard as, separated by commas")
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("editor")).minX } action: { self.spokenColumn = $0 }
             }
-            .font(.system(size: size, weight: .medium)).foregroundStyle(.ink)
+            .font(.system(size: 14, weight: .medium)).foregroundStyle(.ink)
             .coordinateSpace(.named("editor"))
 
             HStack(spacing: 14) {
@@ -66,12 +70,18 @@ struct VocabularyView: View {
                     self.example
                 }
                 Spacer(minLength: 0)
-                if self.spoken != self.spoken.lowercased() || self.caseSensitive {
+                if !self.spoken.isEmpty || self.caseSensitive {
                     Toggle("Only with these capitals", isOn: self.$caseSensitive).toggleStyle(.checkbox).font(.system(size: 13))
                 }
                 if self.editing != nil { Button("Cancel", action: self.clear).buttonStyle(.app(.ghost)) }
                 Button(self.editing == nil ? "Add" : "Save", action: self.save).buttonStyle(.app(.primary)).disabled(self.draft == nil)
             }
+            HStack(spacing: 12) {
+                Toggle("Match similar names", isOn: self.$model.preferences.automaticMatching).toggleStyle(AppToggleStyle())
+                Text("Match similar names").fontWeight(.medium).foregroundStyle(.ink)
+                Text("Fix close spellings in English, even without an example.").foregroundStyle(.quiet)
+            }
+            .font(.system(size: 14))
         }
         .onChange(of: [self.spoken, self.written]) { self.problem = nil }
     }
@@ -87,7 +97,7 @@ struct VocabularyView: View {
             }
             .font(.system(size: 15)).lineLimit(1)
         } else {
-            Text("Separate several ways of saying it with commas.").font(.system(size: 15)).foregroundStyle(.quiet)
+            Text("Separate misheard spellings with commas.").font(.system(size: 15)).foregroundStyle(.quiet)
         }
     }
 
@@ -125,7 +135,7 @@ struct VocabularyView: View {
     private var entries: some View {
         LazyVStack(alignment: .leading, spacing: 2) {
             ForEach(self.model.vocabulary) { entry in
-                EntryRow(entry: entry, editing: self.editing == entry.id, writtenColumn: self.writtenColumn) { self.edit(entry) } delete: {
+                EntryRow(entry: entry, editing: self.editing == entry.id, spokenColumn: self.spokenColumn) { self.edit(entry) } delete: {
                     if self.editing == entry.id { self.clear() }
                     self.model.actions.deleteVocabulary(entry.id)
                 }
@@ -138,7 +148,7 @@ struct VocabularyView: View {
 private struct EntryRow: View {
     let entry: VocabularyEntry
     let editing: Bool
-    let writtenColumn: CGFloat
+    let spokenColumn: CGFloat
     let edit: () -> Void
     let delete: () -> Void
     @WrapperState private var hovering = false
@@ -146,11 +156,11 @@ private struct EntryRow: View {
     var body: some View {
         Button(action: self.edit) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(self.entry.written).font(.system(size: 16, weight: .medium)).foregroundStyle(.ink)
+                    .padding(.trailing, 20)
+                    .frame(width: self.spokenColumn, alignment: .leading)
                 Text(self.entry.spoken.map { "“\($0)”" }.formatted(.list(type: .or, width: .standard)))
                     .font(.system(size: 15)).foregroundStyle(.quiet)
-                    .padding(.trailing, 20)
-                    .frame(width: self.writtenColumn, alignment: .leading)
-                Text(self.entry.written).font(.system(size: 16, weight: .medium)).foregroundStyle(.ink)
                 Spacer(minLength: 40)
             }
             .lineLimit(1)
@@ -169,7 +179,7 @@ private struct EntryRow: View {
             Button("Delete", role: .destructive, action: self.delete)
         }
         .onDeleteCommand(perform: self.delete)
-        .accessibilityLabel("\(self.entry.spoken.joined(separator: " or ")) is written \(self.entry.written)")
+        .accessibilityLabel(self.entry.spoken.isEmpty ? self.entry.written : "\(self.entry.spoken.joined(separator: " or ")) is written \(self.entry.written)")
         .accessibilityHint("Edits this entry")
         .accessibilityAction(named: "Delete", self.delete)
     }

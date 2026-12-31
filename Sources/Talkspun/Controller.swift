@@ -164,6 +164,12 @@ final class Controller {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
+        actions.saveTranscript = { [weak self] record in
+            guard let self else { return }
+            try self.transcripts.add(record)
+            if self.model.latest?.id == record.id { self.model.latest = record }
+            self.reload()
+        }
         actions.deleteTranscripts = { [weak self] ids in
             self?.change { try $0.delete(ids) }
             if let latest = self?.model.latest, ids.contains(latest.id) { self?.model.latest = nil }

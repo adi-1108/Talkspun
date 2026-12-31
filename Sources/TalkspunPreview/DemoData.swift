@@ -22,6 +22,7 @@ enum Demo {
     ]
 
     static let vocabulary = [
+        VocabularyEntry(written: "Sunfold"),
         VocabularyEntry(spoken: ["merry gold lane", "marry gold lane"], written: "Marigold Lane"),
         VocabularyEntry(spoken: ["zoey"], written: "Zoë"),
         VocabularyEntry(spoken: ["odd let", "outlet cafe"], written: "Café Odlet"),

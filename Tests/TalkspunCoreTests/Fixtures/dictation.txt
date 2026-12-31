@@ -575,3 +575,116 @@ iPhone sales are up. => ·iPhone sales are up.
 ## After an open bracket or a line break
 @before see (
 Page three.
+
+## Names from the right spelling alone
+@cleanup off
+@language en
+@name Talkspun
+@name Kaveri Nair
+@name Zerodha
+@name Marigold Lane
+@name Café Odlet
+@name Neelima
+@name Dev
+@name Harshita
+@name Novera
+@name Novira
+@name Nothin
+@name Sendr
+@name Kloud
+@name May
+@name Will
+@name Mark
+@name Weare
+@name Notion
+@name Planer
+@name Caveat
+@name Māravi
+@name Foneko
+Open talk spun, please. => Open Talkspun, please.
+Try talks pun. => Try Talkspun.
+Talkspan => Talkspun
+TALKSPUN and talkspun => Talkspun and Talkspun
+Talkspan's update, TALK SPUN’S notes. => Talkspun's update, Talkspun’S notes.
+Use talk s pun today. => Use Talkspun today.
+Kavery Nayar called. => Kaveri Nair called.
+Ask kaverinair! => Ask Kaveri Nair!
+Call Kaverynayar. => Call Kaveri Nair.
+Try zeroda. => Try Zerodha.
+Use ZERODHA! => Use Zerodha!
+Open Zerohda. => Open Zerodha.
+Tell Maravi to come. => Tell Māravi to come.
+Use Phoneko. => Use Foneko.
+Ask about zero dha. => Ask about Zerodha.
+At Cafe Odlet. => At Café Odlet.
+Ask Neelimaa. => Ask Neelima.
+Call Harshitha. => Call Harshita.
+They may call us.
+They will mark the date.
+I think we are ready.
+Use steam, not ion exchange.
+Please check the planner.
+A caveat about the plan.
+These are my wishes.
+literal, Talkspan
+Talkspan.example?name=Talkspan
+She talks.
+He spun the wheel.
+The marigold is a flower.
+A marigold by the lake.
+A quiet lane.
+They talk, spun wool in hand.
+talk\nspun
+A talk on spun sugar.
+The talks run long.
+They send the sender a cloud.
+Nothing has changed.
+Do not hint.
+Nev
+Novora
+Read `Talkspan` and ``talk spun``.
+Try https://Talkspan.com/talkspun or Talkspan@example.org
+www.Talkspan.test Talkspan.test/path
+~/Talkspan/a /tmp/Talkspan ./Talkspan docs/Talkspan C:\Talkspan\notes
+Talkspan.md Talkspan_1 xTalkspan2
+literal Talkspan and literal talk spun
+(Talkspan) [Talkspan] {Talkspan}
+Use `Talkspan forever
+Talkspan. Then `Talkspan` again. => Talkspun. Then `Talkspan` again.
+@language de
+Bitte Talkspan öffnen.
+@language hi
+कल Talkspan भेजें।
+
+## Exact vocabulary takes priority
+@cleanup off
+@language en
+@vocabulary wrong one => Talkspan
+@name Talkspun
+@exact ZD => Zerodha
+@vocabulary my sign off => Warm wishes from the garden team
+@vocabulary new line => \n
+@vocabulary miss heard => Sunfold
+wrong one => Talkspan
+ZD => Zerodha
+zd Zeroda
+Warm wishes from the gardan team
+my sign off => Warm wishes from the garden team
+literal miss heard
+`miss heard` and miss heard => `miss heard` and Sunfold
+https://example.test/ZD foo@ZD.test /tmp/ZD
+Sunfolde => Sunfold
+
+## Names after cleanup
+@language en
+@name Talkspun
+@name iNuvia
+@name Kaveri Nair
+um please open talk spun => Please open Talkspun.
+inuvya is ready => iNuvia is ready.
+call kavery nayar tomorrow => Call Kaveri Nair tomorrow.
+Do not open `Talkspan`.
+I said literal Talkspan.
+Please check Talkspan@example.org.
+Please leave /tmp/Talkspan alone.
+Open Talkspan's notes. => Open Talkspun's notes.

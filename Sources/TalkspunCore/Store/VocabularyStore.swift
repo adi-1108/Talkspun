@@ -36,13 +36,18 @@ public final class VocabularyStore: Sendable {
     public static func validated(_ entries: [VocabularyEntry]) throws -> [VocabularyEntry] {
         /// The exact spellings by their lowercase form. Nil marks an entry that ignores case.
         var taken: [String: [String?]] = [:]
+        var names = Set<String>()
         return try entries.map { entry in
             var entry = entry
+            let hasAliases = !entry.spoken.isEmpty
             entry.spoken = entry.spoken.map(\.trimmed).filter { !$0.isEmpty }
             // "new line" → a line break is a useful entry, so spaces only go when there is something else.
             if !entry.written.trimmed.isEmpty { entry.written = entry.written.trimmed }
-            guard !entry.spoken.isEmpty else { throw Problem.nothingSpoken }
             guard !entry.written.isEmpty else { throw Problem.nothingWritten }
+            if entry.spoken.isEmpty {
+                guard !hasAliases, !entry.written.trimmed.isEmpty, !entry.caseSensitive else { throw Problem.nothingSpoken }
+                guard names.insert(entry.written.lowercased()).inserted else { throw Problem.duplicate(entry.written) }
+            }
             for spoken in entry.spoken {
                 // "US" and "us" can live next to each other when both entries look at the case.
                 let exact = entry.caseSensitive ? spoken : nil

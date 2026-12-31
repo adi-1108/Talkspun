@@ -121,6 +121,21 @@ struct Scene {
     static let pages: [Scene] = [
         Scene(name: "transcripts") { model { $0.page = .transcripts } },
         Scene(name: "transcripts-open", model: { model { $0.page = .transcripts } }, act: { press($0, keys: [125, 125, 125, 125, 36]) }),
+        Scene(name: "transcripts-correction", model: {
+            model {
+                $0.page = .transcripts
+                $0.transcripts.insert(TranscriptRecord(date: Demo.now, text: "Ask Sunfolde for the seed list.",
+                                                       heard: "ask Sunfolde for the seed list"), at: 0)
+            }
+        }, act: { window in
+            press(window, keys: [125, 36])
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: "e", charactersIgnoringModifiers: "e", isARepeat: false, keyCode: 14) else { return }
+            _ = window.performKeyEquivalent(with: event)
+            RunLoop.main.run(until: .now.addingTimeInterval(0.2))
+            (window.firstResponder as? NSTextView)?.insertText("Sunfold", replacementRange: NSRange(location: 4, length: 8))
+        }),
         Scene(name: "transcripts-open-long", model: {
             model {
                 $0.page = .transcripts
@@ -138,13 +153,14 @@ struct Scene {
         },
         Scene(name: "transcripts-empty") { model { $0.page = .transcripts; fresh($0); $0.stats = UsageStats() } },
         Scene(name: "vocabulary") { model { $0.page = .vocabulary } },
-        Scene(name: "vocabulary-example", model: { model { $0.page = .vocabulary } }, act: { type($0, ["sun flour field", "Sunflower Field"]) }),
+        Scene(name: "vocabulary-name", model: { model { $0.page = .vocabulary } }, act: { type($0, ["Riverleaf"]) }),
+        Scene(name: "vocabulary-example", model: { model { $0.page = .vocabulary } }, act: { type($0, ["Sunflower Field", "sun flour field"]) }),
         Scene(name: "vocabulary-duplicate", model: {
             model { model in
                 model.page = .vocabulary
                 model.actions.saveVocabulary = { model.notice = "“\($0.spoken[0])” is already in your vocabulary." }
             }
-        }, act: { type($0, ["read me", "Read Me"]); press($0, keys: [36]) }),
+        }, act: { type($0, ["Read Me", "read me"]); press($0, keys: [36]) }),
         Scene(name: "vocabulary-empty") { model { $0.page = .vocabulary; $0.vocabulary = [] } },
         Scene(name: "files") { model { $0.page = .files; $0.files = Demo.files } },
         Scene(name: "files-empty") { model { $0.page = .files } },

@@ -78,6 +78,7 @@ public struct AppActions {
     public var search: (String) -> Void = { _ in }
     public var loadMoreTranscripts: () -> Void = {}
     public var copy: (String) -> Void = { _ in }
+    public var saveTranscript: (TranscriptRecord) throws -> Void = { _ in }
     public var deleteTranscripts: ([UUID]) -> Void = { _ in }
     public var deleteAllTranscripts: () -> Void = {}
 

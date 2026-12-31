@@ -33,7 +33,7 @@ import TalkspunUI
 /// The interactive preview: every action works on the demo data, and dictation plays an invented voice.
 private final class LiveDemo: NSObject, NSApplicationDelegate {
     private let model: AppModel
-    private let everything: [TranscriptRecord]
+    private var everything: [TranscriptRecord]
     private lazy var overlay = RecordingOverlay(model: self.model)
     private var window: NSWindow?
     private var speech: Task<Void, Never>?
@@ -70,9 +70,14 @@ private final class LiveDemo: NSObject, NSApplicationDelegate {
         model.actions.cancelDictation = { [weak self] in self?.stop(deliver: false) }
         model.actions.requestMicrophone = { model.microphone = .granted }
         model.actions.requestTyping = { model.typing = .granted }
-        model.actions.search = { [everything] query in
+        model.actions.search = { [weak self] query in
+            guard let everything = self?.everything else { return }
             let words = query.split(separator: " ")
             model.transcripts = everything.filter { record in words.allSatisfy { record.text.localizedStandardContains($0) } }
+        }
+        model.actions.saveTranscript = { [weak self] record in
+            if let index = self?.everything.firstIndex(where: { $0.id == record.id }) { self?.everything[index] = record }
+            model.actions.search(model.query)
         }
         model.actions.deleteTranscripts = { ids in model.transcripts.removeAll { ids.contains($0.id) } }
         model.actions.deleteAllTranscripts = { model.transcripts = [] }

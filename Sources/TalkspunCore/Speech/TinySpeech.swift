@@ -95,9 +95,20 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
     }
 
     public func listen(for words: [String]) {
-        // TinyASR keeps 32 of them, and the more there are, the less each one helps.
-        let hints = words.filter { $0.count <= 40 && $0.contains(where: \.isLetter) && !$0.contains(where: \.isNewline) }.prefix(32).joined(separator: ", ")
+        let hints = Self.hints(for: words).joined(separator: ", ")
         self.stateLock.withLock { self.hints = hints }
+    }
+
+    /// Newest first. A long expansion takes a slot away from a name the user actually says.
+    static func hints(for words: [String]) -> [String] {
+        var seen = Set<String>()
+        var hints: [String] = []
+        for word in words where word.count <= 40 && word.contains(where: \.isLetter) && !word.contains(where: \.isNewline) {
+            guard !word.contains(","), word.split(whereSeparator: \.isWhitespace).count <= 3, seen.insert(word.lowercased()).inserted else { continue }
+            hints.append(word)
+            if hints.count == 32 { break }
+        }
+        return hints
     }
 
     public func warmUp() {

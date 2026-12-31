@@ -48,14 +48,14 @@ public struct TranscriptRecord: Identifiable, Codable, Hashable, Sendable {
     public var words: Int { self.text.split(whereSeparator: \.isWhitespace).count }
 }
 
-/// "When I say any of `spoken`, write `written`."
+/// A preferred spelling, with optional ways the speech model has heard it.
 public struct VocabularyEntry: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
     public var spoken: [String]
     public var written: String
     public var caseSensitive: Bool
 
-    public init(id: UUID = UUID(), spoken: [String], written: String, caseSensitive: Bool = false) {
+    public init(id: UUID = UUID(), spoken: [String] = [], written: String, caseSensitive: Bool = false) {
         self.id = id
         self.spoken = spoken
         self.written = written

@@ -32,10 +32,11 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
     private func finish(_ heard: String, language: String?, destination: Destination, rules: VocabularyRules,
                         preferences: Preferences) -> String {
         // Cleanup knows English only. "Er" and "um" are real words in German, Dutch and Portuguese.
+        let match = preferences.automaticMatching && !rules.names.isEmpty
         let cleans = preferences.cleanup && (language ?? "en") == "en" && English.isLikely(heard)
         var text = cleans ? SplitCorrections.join(Asides.remove(from: Fillers.remove(from: heard))) : heard
-        let opening: VocabularyRules.Rule?
-        (text, opening) = rules.apply(to: text)
+        let applied = rules.apply(to: text)
+        text = applied.text
         if preferences.spokenSymbols {
             text = Self.writeEmoji(in: SpokenSymbols.apply(to: text), finished: false)
         }
@@ -48,7 +49,13 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
             text = text.utf8.count > 65536 ? text : Quantities.format(text)
         }
         text = Continuation.join(text, after: destination.precedingText)
-        return rules.restoreSpelling(in: text, opening: opening)
+        text = rules.restoreSpelling(in: text, opening: applied.opening)
+        // Cleanup and the cursor can both change the first capital of a name.
+        guard match else { return text }
+        // A lone name gives the language recognizer little to go on.
+        let unknown = language == nil && (!heard.contains(where: \.isWhitespace) || (!preferences.cleanup && English.isLikely(heard)))
+        guard language == "en" || cleans || unknown else { return text }
+        return rules.names.apply(to: text, keeping: applied.exact)
     }
 
     private static func writeEmoji(in text: String, finished: Bool) -> String {

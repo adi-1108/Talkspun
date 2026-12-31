@@ -5,13 +5,22 @@ import TalkspunModel
 struct Comparison: View {
     let record: TranscriptRecord
     let model: AppModel
+    @Binding var editing: UUID?
     let delete: () -> Void
 
     @Environment(\.page) private var page
 
     var body: some View {
+        if self.editing == self.record.id {
+            EditTranscript(record: self.record, model: self.model) { self.editing = nil }
+        } else {
+            self.comparison
+        }
+    }
+
+    private var comparison: some View {
         let diff = WordDiff(heard: self.record.heard, written: self.record.text)
-        VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 18) {
             if diff.isEmpty {
                 Text(self.record.text).font(.system(size: 17)).lineSpacing(5).foregroundStyle(.ink)
                     .frame(maxWidth: 640, alignment: .leading)
@@ -52,6 +61,10 @@ struct Comparison: View {
                 .font(.system(size: 13).monospacedDigit())
                 .padding(.bottom, 6)
                 Spacer(minLength: 16)
+                Button("Correct") { self.editing = self.record.id }
+                    .buttonStyle(.app(.ghost, .small))
+                    .keyboardShortcut("e", modifiers: .command)
+                    .padding(.trailing, 6)
                 CopyButton(text: self.record.text, model: self.model, size: .small)
                 IconButton(symbol: "trash", label: "Delete", danger: true, action: self.delete)
             }
@@ -74,6 +87,73 @@ struct Comparison: View {
     /// VoiceOver cannot see the marks, so it hears them.
     private static func spoken(_ words: [WordDiff.Word], change: String) -> String {
         words.map { $0.changed ? "\($0.text), \(change)," : $0.text }.joined(separator: " ")
+    }
+}
+
+private struct EditTranscript: View {
+    let record: TranscriptRecord
+    let model: AppModel
+    let close: () -> Void
+
+    @WrapperState private var text = ""
+    @WrapperState private var problem: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let fix = Correction(self.record, edited: self.text)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Written").fontWeight(.semibold)
+            TextEditor(text: self.$text)
+                .font(.system(size: 17)).lineSpacing(5).scrollContentBackground(.hidden)
+                .frame(height: 92).padding(.horizontal, -5)
+                .overlay(alignment: .bottom) { Rectangle().fill(.ink).frame(height: 1) }
+                .accessibilityLabel("Written text")
+                .focused(self.$focused)
+            if let problem { Text(problem).foregroundStyle(Color.danger) }
+            HStack(spacing: 10) {
+                if let fix {
+                    Text("“\(fix.spoken)” → “\(fix.written)”").foregroundStyle(.quiet)
+                } else {
+                    Text("Change one name to add it to Vocabulary.").foregroundStyle(.quiet)
+                }
+                Spacer(minLength: 0)
+                Button("Cancel", action: self.close).buttonStyle(.app(.ghost, .small))
+                Button("Save") { self.save(nil) }.buttonStyle(.app(.secondary, .small))
+                    .disabled(self.text == self.record.text || self.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if let fix {
+                    Button("Save and remember") { self.save(fix) }.buttonStyle(.app(.primary, .small))
+                }
+            }
+        }
+        .font(.system(size: 13)).foregroundStyle(.ink)
+        .onAppear { self.text = self.record.text; self.focused = true }
+        .onChange(of: self.text) { self.problem = nil }
+    }
+
+    private func save(_ fix: Correction?) {
+        var corrected = self.record
+        corrected.text = self.text
+        self.problem = self.model.save(corrected, remembering: fix)
+        if self.problem == nil { self.close() }
+    }
+}
+
+extension AppModel {
+    func save(_ record: TranscriptRecord, remembering fix: Correction?) -> String? {
+        if let fix {
+            let entry = fix.entry(in: self.vocabulary)
+            self.actions.saveVocabulary(entry)
+            guard self.vocabulary.contains(entry) else {
+                defer { self.notice = nil }
+                return self.notice ?? "This spelling could not be saved."
+            }
+        }
+        do {
+            try self.actions.saveTranscript(record)
+            return nil
+        } catch {
+            return fix == nil ? "The transcript could not be saved." : "Spelling remembered. The transcript could not be saved."
+        }
     }
 }
 
@@ -175,5 +255,44 @@ struct WordDiff {
             index = end
         }
         return result
+    }
+}
+
+/// Only offer to remember a single change. If cleanup already changed the spelling, show the words
+/// from the recording between the two unchanged neighbours.
+struct Correction: Equatable {
+    let spoken: String
+    let written: String
+
+    init?(_ record: TranscriptRecord, edited: String) {
+        func words(_ text: String) -> [String] {
+            text.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .punctuationCharacters) }
+        }
+        let old = words(record.text), new = words(edited)
+        let start = zip(old, new).prefix(while: ==).count
+        let tail = zip(old.dropFirst(start).reversed(), new.dropFirst(start).reversed()).prefix(while: ==).count
+        let changed = start..<(old.count - tail), replacement = new[start..<(new.count - tail)]
+        guard (1...3).contains(changed.count), (1...3).contains(replacement.count) else { return nil }
+        let diff = WordDiff(heard: record.heard, written: record.text)
+        let anchors = zip(diff.written.indices.filter { !diff.written[$0].changed }, diff.heard.indices.filter { !diff.heard[$0].changed })
+        let positions = Dictionary(uniqueKeysWithValues: anchors)
+        let heard = words(record.heard)
+        let begin = positions[start] ?? (start == 0 ? 0 : positions[start - 1].map { $0 + 1 })
+        let end = positions[changed.upperBound - 1].map { $0 + 1 } ?? (tail == 0 ? heard.count : positions[changed.upperBound])
+        guard let begin, let end, (1...3).contains(end - begin) else { return nil }
+        self.spoken = heard[begin..<end].joined(separator: " ")
+        self.written = replacement.joined(separator: " ")
+        guard self.spoken != self.written, self.spoken.contains(where: \.isLetter), self.written.contains(where: \.isLetter) else { return nil }
+    }
+
+    func entry(in vocabulary: [VocabularyEntry]) -> VocabularyEntry {
+        var entry = vocabulary.first { $0.written == self.written } ?? vocabulary.first {
+            !$0.caseSensitive && $0.written.lowercased() == self.written.lowercased()
+        } ?? VocabularyEntry(written: self.written)
+        entry.written = self.written
+        if !entry.spoken.contains(where: { entry.caseSensitive ? $0 == self.spoken : $0.lowercased() == self.spoken.lowercased() }) {
+            entry.spoken.append(self.spoken)
+        }
+        return entry
     }
 }

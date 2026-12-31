@@ -7,6 +7,7 @@ import Testing
 
 struct TextTests {
     struct Example: Sendable {
+        var language: String?
         var heard = "", finished = "", destination = Destination(), vocabulary: [VocabularyEntry] = [], preferences = Preferences()
     }
 
@@ -31,6 +32,8 @@ struct TextTests {
                 sections.append(Section(title: value, examples: []))
                 scene = Example()
             case "@cleanup": scene.preferences.cleanup = value != "off"
+            case "@language": scene.language = value
+            case "@name": scene.vocabulary.append(VocabularyEntry(spoken: [], written: value))
             case "@app": scene.destination.appName = value
             case "@before": scene.destination.precedingText = value
             case "@vocabulary", "@exact":
@@ -58,7 +61,7 @@ struct TextTests {
     func examples(_ section: Section) {
         #expect(!section.examples.isEmpty)
         for example in section.examples {
-            let text = Self.finisher.finish(example.heard, language: nil, destination: example.destination, vocabulary: example.vocabulary, preferences: example.preferences)
+            let text = Self.finisher.finish(example.heard, language: example.language, destination: example.destination, vocabulary: example.vocabulary, preferences: example.preferences)
             #expect(text == example.finished, "heard: \(example.heard)")
         }
     }
@@ -85,6 +88,15 @@ struct TextTests {
     @Test(arguments: [("Er mag Pizza.", "de"), ("Quero um café.", "pt"), ("Er was niemand.", "nl"), ("Hun er i Oslo.", "no")])
     func otherLanguagesKeepEveryWord(_ heard: String, _ language: String) {
         #expect(Self.finisher.finish(heard, language: language, destination: Destination(), vocabulary: [], preferences: Preferences()) == heard)
+    }
+
+    @Test func namesWithoutALanguageTag() {
+        let entries = [VocabularyEntry(spoken: [], written: "Talkspun")]
+        var preferences = Preferences()
+        preferences.cleanup = false
+        for heard in ["talk spun", "talks pun", "Talkspan"] {
+            #expect(Self.finisher.finish(heard, language: nil, destination: Destination(), vocabulary: entries, preferences: preferences) == "Talkspun")
+        }
     }
 
     @Test func warmingUpKeepsTheCompiledVocabulary() {
@@ -119,7 +131,7 @@ struct TextTests {
         await withTaskGroup(of: Bool.self) { group in
             for example in examples + examples {
                 group.addTask {
-                    Self.finisher.finish(example.heard, language: nil, destination: example.destination, vocabulary: example.vocabulary,
+                    Self.finisher.finish(example.heard, language: example.language, destination: example.destination, vocabulary: example.vocabulary,
                                          preferences: example.preferences) == example.finished
                 }
             }
