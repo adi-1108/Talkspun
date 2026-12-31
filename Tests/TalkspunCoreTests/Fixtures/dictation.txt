@@ -863,7 +863,7 @@ Use Superbase. => Use Supabase.
 Ask Cavari Nair. => Ask Kaveri Nair.
 Ask Rohan Merotro. => Ask Rohan Mehrotra.
 Ask Priyanka Deshpund. => Ask Priyanka Deshpande.
-Ask Shavon Kelleher. => Ask Siobhan Kelleher.
+Ask Shavon Kelleher.
 Use open AI or Open AI. => Use OpenAI or OpenAI.
 Use Phoneko and Sofina. => Use Foneko and Zofina.
 Rohan mentioned the invoice.
@@ -992,3 +992,23 @@ Milk, New Line, eggs, New Line, bread => Milk\neggs\nbread
 Wait, new line 42 has a typo.
 The studio was New Line Cinema.
 Use a comma, new line, tab, or space.
+
+## Fresh starts and references
+@language en
+@cleanup off
+Try room number 8. Number 1: mail tickets. Number 2: reserve seats. => Try room number 8.\n1. Mail tickets\n2. Reserve seats
+Morning: Step 1: pack. Step 2: leave. Evening: Step 1: unpack. Step 2: rest. => Morning:\n1. Pack\n2. Leave\nEvening:\n1. Unpack\n2. Rest
+Step one, unlock the gate. Step two, enter. If needed, return to step one. => 1. Unlock the gate\n2. Enter. If needed, return to step one
+Please dash upstairs. Dash apples, dash pears, dash plums. => Please dash upstairs.\n- Apples\n- Pears\n- Plums
+Dash book a lane. Dash run the fifty yard dash. => - Book a lane\n- Run the fifty yard dash
+1. Meet Dr. Hall. 2. Visit St. Paul. => 1. Meet Dr. Hall\n2. Visit St. Paul
+First, close it. Second, wait. Third, reopen it. Tell me tomorrow. => 1. Close it\n2. Wait\n3. Reopen it. Tell me tomorrow
+Number one discuss fees, number two address costs, and number three sign here. => 1. Discuss fees\n2. Address costs\n3. Sign here
+Bullet point one needs work. Bullet point two is fine.
+Keep the memo short. Bullet point overload hurts readability.
+Hi Ana, new line, bullet point formatting is broken. => Hi Ana,\nbullet point formatting is broken.
+Best regards, new line Jo, new line Sales => Best regards,\nJo\nSales
+27 Mill Road new line Bath new line 12345 => 27 Mill Road\nBath\n12345
+Done. New paragraph, new hires start Friday. => Done.\n\nnew hires start Friday.
+Bullet point 20 chairs. Bullet point 5 tables. Bullet point 100 plates. => - 20 chairs\n- 5 tables\n- 100 plates
+Bullet point two needs numbers. Bullet point three is fine.

@@ -8,6 +8,7 @@ struct NameMatcher {
         let letters: [UInt8]
         let sound: [UInt8]
         let parts: [String]
+        let person: Bool
     }
 
     private static let word = NSRegularExpression.fixed(#"\b[\p{Latin}\p{M}]+\b(?!['’]t\b)"#)
@@ -22,7 +23,10 @@ struct NameMatcher {
             guard let first = Self.initial(letters), letters.count <= 40 else { continue }
             let parts = entry.written.lowercased().components(separatedBy: " ")
             guard entry.isNameCandidate else { continue }
-            self.names[first, default: []].append(Name(written: entry.written, letters: letters, sound: Self.sound(letters), parts: parts))
+            let person = parts.count > 1 || GivenNames.spelling[parts[0]] != nil
+                || GivenNames.surnames.contains(parts[0]) || EnglishWords.isName(parts[0])
+            let name = Name(written: entry.written, letters: letters, sound: Self.sound(letters), parts: parts, person: person)
+            self.names[first, default: []].append(name)
         }
     }
 
@@ -68,13 +72,13 @@ struct NameMatcher {
                     else if length >= 6 || length == 5 && changedInitial { limit = 2 }
                     else if length == 4 && letters.count == 5 && letters.last == letters.dropLast().last { limit = 1 }
                     else { limit = length == 5 ? 1 : 0 }
-                    guard abs(length - letters.count) <= limit else { continue }
+                    guard abs(length - letters.count) <= (name.person ? max(2, limit) : limit) else { continue }
                     // Compare the given name before letting an exact surname vouch for the rest.
                     let variant = given != nil && given == GivenNames.spelling[name.parts[0]]
-                    let singleVariant = variant && parts.count == 1 && name.parts.count == 1
                     if given != nil && !variant { continue }
                     let distance = Self.distance(letters[...], name.letters[...], limit: limit)
-                    guard singleVariant || distance <= limit || Self.fullName(parts, matches: name.parts) else { continue }
+                    let person = name.person || firstCapital && GivenNames.surnames.contains(parts[0])
+                    if !person && distance > limit { continue }
                     if ordinary == nil { ordinary = parts.allSatisfy(EnglishWords.contains) }
                     if distance == 0 {
                         let acronym = part.count >= 2 && name.written.hasSuffix(part.uppercased())
@@ -83,33 +87,32 @@ struct NameMatcher {
                         let title = originalCase && (capitalized || firstCapital && (start > 0 || standalone))
                         if ordinary == true && !(parts.count > 1 && (title || acronym)) { continue }
                         guard length > 3 || parts == name.parts else { continue }
+                    } else if person {
+                        // A small edit distance can't excuse a vowel change. Only an exact other half of a full name can.
+                        guard Self.samePerson(parts, name.parts, variant: variant) || Self.vouched(parts, name.parts) else { continue }
+                        if parts.count == 1 {
+                            guard variant || ordinary == false else { continue }
+                            let stop = NSMaxRange(word)
+                            guard stop == source.length || !"'’".utf16.contains(source.character(at: stop)) else { continue }
+                        }
+                        guard ordinary == false || capitalized && originalCase else { continue }
                     } else {
-                        let anchored = parts.count == 2 && name.parts.count == 2
-                            && zip(parts, name.parts).contains { $0 == $1 && $0.count >= 4 }
                         let sameSound = sound == name.sound
                             || letters.last == UInt8(ascii: "e") && sound.dropLast().elementsEqual(name.sound)
                             || name.letters.last == UInt8(ascii: "e") && name.sound.dropLast().elementsEqual(sound)
                         if parts.count == 1 {
-                            if singleVariant {
-                                // Keep possessives: an establishment or someone else's name is often intentional.
-                                let stop = NSMaxRange(word)
-                                guard stop == source.length || !"'’".utf16.contains(source.character(at: stop)),
-                                      ordinary == false || capitalized && originalCase else { continue }
-                            } else {
-                                guard ordinary == false, !EnglishWords.isName(parts[0]) else { continue }
-                                // For unknown spellings allow adjacent swaps and a final aspiration.
-                                let swap = distance == 1 && letters.count == length && zip(letters, name.letters).filter(!=).count == 2
-                                let aspiration = letters == name.letters + [UInt8(ascii: "h")] || name.letters == letters + [UInt8(ascii: "h")]
-                                guard sameSound || swap || aspiration else { continue }
-                            }
+                            guard ordinary == false, !EnglishWords.isName(parts[0]) else { continue }
+                            let swap = distance == 1 && letters.count == length && zip(letters, name.letters).filter(!=).count == 2
+                            let aspiration = letters == name.letters + [UInt8(ascii: "h")] || name.letters == letters + [UInt8(ascii: "h")]
+                            guard sameSound || swap || aspiration else { continue }
                         } else {
                             // Never borrow a neighbouring "a" or "in" to complete a name.
                             let split = name.parts.count == 1 && distance == 1 && sameSound && parts[0].count >= 3
                                 && part.count == 2 && originalCase && firstCapital
                             guard split || parts.allSatisfy({ $0.count >= 3 }) else { continue }
-                            if ordinary == true && !split && !(anchored && capitalized && originalCase) { continue }
+                            if ordinary == true && !split { continue }
                         }
-                        if distance > 1 && !singleVariant && !sameSound && !Self.fullName(parts, matches: name.parts) { continue }
+                        if distance > 1 && !sameSound { continue }
                     }
                     let score = distance == 0 ? -length : distance
                     if let previous = best, previous.score <= score {
@@ -139,6 +142,7 @@ struct NameMatcher {
 
     private static func initial(_ letters: [UInt8]) -> UInt8? {
         guard let first = letters.first else { return nil }
+        if letters.starts(with: "ee".utf8) { return UInt8(ascii: "i") }
         return self.consonant(first, before: letters.dropFirst().first)
     }
 
@@ -151,15 +155,56 @@ struct NameMatcher {
         }
     }
 
-    /// One exact half of a full name can vouch for a less certain spelling of the other half.
-    private static func fullName(_ heard: [String], matches written: [String]) -> Bool {
-        guard heard.count == 2, written.count == 2,
-              let anchor = (0...1).first(where: { heard[$0] == written[$0] && heard[$0].count >= 4 }) else { return false }
-        let other = 1 - anchor
-        guard written[other].count >= 6, heard[other].count >= 5, !EnglishWords.contains(heard[other]) else { return false }
-        func key(_ part: String) -> [UInt8] { self.sound(self.letters(part)).filter { $0 != UInt8(ascii: "a") } }
-        let a = key(heard[other]), b = key(written[other])
+    private static func samePerson(_ heard: [String], _ saved: [String], variant: Bool) -> Bool {
+        if heard.count == 1 && saved.count == 2 {
+            // The recognizer can join the two spellings. Keep the boundary at the given name.
+            let first = heard[0].prefix(saved[0].count)
+            return samePerson([String(first), String(heard[0].dropFirst(first.count))], saved, variant: false)
+        }
+        guard heard.count == saved.count else { return false }
+        return heard.indices.allSatisfy { i in
+            if heard[i] == saved[i] || i == 0 && variant { return true }
+            if (heard[i] == "nayar" && saved[i] == "nair") || (heard[i] == "nair" && saved[i] == "nayar") { return true }
+            return spellingKey(heard[i]) == spellingKey(saved[i])
+        }
+    }
+
+    /// "Cavari Nair" is Kaveri Nair: one half is exact, and the other is long and nobody's name. Kavitha Nair and Arjun
+    /// Naik are other people.
+    private static func vouched(_ heard: [String], _ saved: [String]) -> Bool {
+        guard heard.count == 2, saved.count == 2,
+              let anchor = (0...1).first(where: { heard[$0] == saved[$0] && heard[$0].count >= 4 }) else { return false }
+        let part = heard[1 - anchor], other = saved[1 - anchor]
+        guard other.count >= 6, part.count >= 5, GivenNames.spelling[part] == nil, !GivenNames.surnames.contains(part),
+              !EnglishWords.contains(part), !EnglishWords.isName(part) else { return false }
+        func consonants(_ word: String) -> [UInt8] { self.sound(self.letters(word)).filter { $0 != UInt8(ascii: "a") } }
+        let a = consonants(part), b = consonants(other)
         return min(a.count, b.count) >= 3 && a.first == b.first && self.distance(a[...], b[...], limit: 1) <= 1
+    }
+
+    /// Preserve vowel positions, even for a name absent from both dictionaries.
+    private static func spellingKey(_ word: String) -> String {
+        let spelling = Array(String(decoding: letters(word), as: UTF8.self))
+        var key = ""
+        for (i, letter) in spelling.enumerated() {
+            let next = spelling.indices.contains(i + 1) ? spelling[i + 1] : nil
+            let previous = i > 0 ? spelling[i - 1] : nil
+            if letter == next { continue }
+            switch letter {
+            case "p" where next == "h": key.append("f")
+            case "h" where previous.map({ "bdgkpt".contains($0) }) == true: continue
+            case "h" where previous == "e" && next == "t": continue
+            case "h" where next == nil && previous.map({ "aeiou".contains($0) }) == true: continue
+            case "c" where next != "e" && next != "i" && next != "h": key.append("k")
+            case "e" where previous == "e": key.append("i")
+            case "o" where previous == "o": key.append("u")
+            // A lone vowel in Kulkarny, but part of a vowel pair in Ray.
+            case "y" where ![previous, next].compactMap({ $0 }).contains(where: { "aeiou".contains($0) }): key.append("i")
+            case "e" where next == nil && key.count >= 3 && key.last.map({ !"aeiou".contains($0) }) == true: continue
+            default: key.append(letter)
+            }
+        }
+        return key
     }
 
     /// Variant vowels, doubled letters and aspirated consonants are common in transcribed names.

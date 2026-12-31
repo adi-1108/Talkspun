@@ -151,3 +151,23 @@ struct NameTests {
     }
     #endif
 }
+
+extension NameTests {
+    @Test func compareEachPartOfAPersonsName() {
+        for (saved, heard) in [
+            ("Rohan", "Rehan"), ("Rashmi", "Reshma"), ("Farhan", "Farheen"), ("Sohail", "Sahil"),
+            ("Andrea", "Andrey"), ("Diana", "Dina"), ("Alicia", "Alisha"), ("Karuna", "Karina"),
+            ("Vikram Rao", "Vikram Rai"), ("Arjun Nair", "Arjun Naik"), ("David Chen", "David Chan"),
+            ("Patel", "Patil"), ("Siobhan Kelleher", "Shavon Kelleher"), ("Jay", "Jai"),
+            ("Priya Noren", "Priya Narin"), ("Andrea", "Andrua"),
+        ] {
+            let matcher = NameMatcher([VocabularyEntry(written: saved)])
+            #expect(matcher.apply(to: heard, keeping: []) == heard)
+        }
+        for (saved, heard) in [("Isha", "Eesha"), ("Eesha", "Isha"), ("Anjali", "Anjalee"),
+                               ("Rohan Kulkarni", "Rohan Kulkarny"), ("Arjun Mehta", "Arjun Meta")] {
+            let matcher = NameMatcher([VocabularyEntry(written: saved)])
+            #expect(matcher.apply(to: heard, keeping: []) == saved)
+        }
+    }
+}

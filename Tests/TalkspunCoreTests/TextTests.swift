@@ -193,3 +193,17 @@ struct TextTests {
 
     private static func words(_ text: String) -> [String] { text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
 }
+
+extension TextTests {
+    @Test func evidenceForTheWholeRun() {
+        for marker in ["bullet point", "number", "step"] {
+            let labels = marker == "bullet point" ? Array(repeating: marker, count: 3) : (1...3).map { "\(marker) \($0)" }
+            let pair = "For tomorrow, \(labels[0]) collect tickets, \(labels[1]) print maps"
+            #expect(SpokenLists.layout(pair) == nil)
+            let list = pair + ", and \(labels[2]) check trains"
+            let result = SpokenLists.layout(list)?.write(after: "") { text, _, _ in text }
+            #expect(result?.split(separator: "\n").count == 4)
+            #expect(result?.contains("and") == false)
+        }
+    }
+}

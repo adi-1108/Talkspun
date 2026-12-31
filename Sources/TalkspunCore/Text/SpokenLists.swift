@@ -17,11 +17,11 @@ struct SpokenLists {
     private let text: String
     private let marks: [Mark]
 
-    private static let numbers = "one two three four five six seven eight nine ten eleven twelve".components(separatedBy: " ")
+    private static let numbers = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".components(separatedBy: " ")
     private static let ordinals = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".components(separatedBy: " ")
     private static let marker = NSRegularExpression.fixed(
         #"(?<![\w'’/-])(?:new\s+(?:line|paragraph)|end\s+(?:of\s+)?list|next\s+(?:bullet(?:\s+point)?|point)|"#
-        + #"bullet\s+points(?=[.,:])|bullet(?!\s+points\b)(?:\s*point)?|dash|"#
+        + #"bullet(?:\s*points?)?|dash|"#
         + #"(?:number|point|step)\s+(?:\#(numbers.joined(separator: "|"))|[1-9]\d?)|\#(ordinals.joined(separator: "|"))|"#
         + #"(?:\#(numbers.joined(separator: "|"))|[1-9]\d?)(?=[.,]))[.,:;]?(?=\s|$)"#
     )
@@ -53,7 +53,7 @@ struct SpokenLists {
         guard let first = words.first, let last = words.last else { return nil }
         func mark(_ kind: Kind, _ number: Int = 0) -> Mark { Mark(kind: kind, range: range, number: number) }
         if first == "new" { return mark(last == "line" ? .line : .paragraph) }
-        if last == "points" {
+        if last == "points" && token.last?.isPunctuation == true {
             // Keep the heading in "Bullet points. Milk. Next bullet tea."
             return Mark(kind: .bullet, range: range.upperBound..<range.upperBound, number: 0)
         }
@@ -67,7 +67,7 @@ struct SpokenLists {
         case "end": return mark(.end)
         case "next": return mark(.next)
         case "dash": return mark(.dash)
-        case "bullet", "bulletpoint": return mark(last == "bullet" ? .shortBullet : .bullet)
+        case "bullet", "bulletpoint", "bulletpoints": return mark(last == "bullet" ? .shortBullet : .bullet)
         default:
             if let ordinal = self.ordinals.firstIndex(of: first) {
                 return token.last == "." || token.last == "," ? mark(.numbered("ordinal"), ordinal + 1) : nil
@@ -92,19 +92,30 @@ struct SpokenLists {
     private func commands() -> [Mark] {
         var result: [Mark] = [], index = 0
         let plain = !text.contains { $0.isNewline || ",;:.!?".contains($0) }
-        let repeated = marks.filter { $0.isBreak && (plain || canOpen($0)) }.count > 1
+        // Repeated line commands supply each other's missing pauses. A prose continuation
+        // vetoes the group rather than leaving a half-formatted address or series.
+        func inGroup(_ mark: Mark) -> Bool { mark.kind == .line && (plain || canOpen(mark) || before(mark).last == ",") }
+        let lines = marks.filter(inGroup)
+        let grouped = lines.count > 1
+        let allowGroup = !grouped || lines.allSatisfy { isCommand($0, repeated: true, plain: plain, listing: false) }
+        func command(_ mark: Mark, listing: Bool, between: Bool = false) -> Bool {
+            if grouped && inGroup(mark) { return allowGroup }
+            return isCommand(mark, repeated: false, plain: plain, listing: listing, between: between)
+        }
         while index < marks.count {
             let first = marks[index]
             let previous = index > 0 ? marks[index - 1] : nil
             index += 1
             if !first.isItem {
-                if first.isBreak && isCommand(first, repeated: repeated, plain: plain, listing: false) {
+                if first.isBreak && command(first, listing: false) {
                     result.append(first)
                 }
                 continue
             }
-            // Consume the run even when its opener or numbering is invalid. A later marker
-            // cannot start a second attempt, nor supply a missing first item.
+            // A mention embedded in prose cannot claim a later run. Keep weak comma
+            // introductions until we know how many items follow.
+            let prefix = previous.flatMap { $0.isBreak && canOpen($0) && adjacent($0, first) ? $0 : nil }
+            if first.number == 0 && prefix == nil && !canOpen(first) && before(first).last != "," { continue }
             var run = [first], inside: [Int] = []
             while index < marks.count {
                 let next = marks[index]
@@ -112,7 +123,14 @@ struct SpokenLists {
                     if canOpen(next) || plain && Self.startsSentence(text[next.range.upperBound...]) { break }
                 } else if next.isBreak {
                     inside.append(index)
-                } else if next.kind == first.kind || next.kind == .next && first.number == 0 && (plain || canOpen(next)) {
+                } else if next.kind == first.kind || first.number == 0 && (next.kind == .next && (plain || canOpen(next))
+                    || first.kind == .shortBullet && next.kind == .bullet && (canOpen(next) || before(next).last == ",")) {
+                    if next.number == 1 && canOpen(next) { break }
+                    if !canOpen(next), before(next).last != ",", let last = run.last,
+                       isReference(next, after: last, index: index) {
+                        index += 1
+                        continue
+                    }
                     if let last = run.last, first.number == 0 && adjacent(last, next) {
                         run[run.count - 1].range = last.range.lowerBound..<next.range.upperBound
                     } else { run.append(next) }
@@ -129,21 +147,31 @@ struct SpokenLists {
             }
             // A repeated or abandoned bullet is a restart, not an empty item.
             var trailing: Mark?
-            if let last = run.last, run.count > 1, last.number == 0, text[last.range.upperBound..<stop].allSatisfy(\.isWhitespace) {
+            if let last = run.last, run.count > 1, last.kind == .bullet, text[last.range.upperBound..<stop].allSatisfy(\.isWhitespace) {
                 trailing = Mark(kind: .end, range: run.removeLast().range, number: 0)
             }
-            let prefix = previous.flatMap { $0.isBreak && canOpen($0) && adjacent($0, first) ? $0 : nil }
+            // Include the final conjunction in the marker, never in the preceding item.
+            if run.count >= 3, let last = run.last, before(last).lowercased().hasSuffix(" and") {
+                let start = text[..<last.range.lowerBound].reversed().drop(while: \.isBlank).dropFirst(3).startIndex.base
+                run[run.count - 1].range = start..<last.range.upperBound
+            }
             let end = run.count == 1 ? inside.first.map { marks[$0].range.lowerBound } : nil
             let accepted = accepts(run, until: end ?? trailing?.range.lowerBound ?? stop, followsBreak: prefix != nil)
             if accepted {
                 if let prefix, result.last?.range != prefix.range { result.append(prefix) }
+                // When numbering restarts after a heading, don't attach the heading to the previous item.
+                if first.number == 1, let last = result.last, last.number > 0, before(first).last == ":",
+                   let period = text[last.range.upperBound..<first.range.lowerBound].lastIndex(where: { ".!?".contains($0) }) {
+                    let start = text.index(after: period)
+                    result.append(Mark(kind: .end, range: start..<start, number: 0))
+                }
                 result += run
                 if let trailing { result.append(trailing) }
             }
             for i in inside {
                 let mark = marks[i]
                 let between = accepted && i + 1 < index && marks[i + 1].isItem && adjacent(mark, marks[i + 1])
-                if isCommand(mark, repeated: repeated, plain: plain, listing: accepted, between: between) {
+                if command(mark, listing: accepted, between: between) {
                     result.append(mark)
                 }
             }
@@ -155,11 +183,30 @@ struct SpokenLists {
         return result.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
+    // An embedded reference belongs to the item. Keep "repeat step two", "a dash of"
+    // and "run the hundred yard dash." even when they use the active marker.
+    private func isReference(_ mark: Mark, after last: Mark, index: Int) -> Bool {
+        if mark.number > 0 {
+            if mark.number <= last.number {
+                return mark.number == 1 || ["repeat", "to", "from", "see", "at", "in"].contains(before(mark).split(separator: " ").last?.lowercased())
+            }
+            return index + 1 < marks.count && marks[index + 1].kind == mark.kind
+                && marks[index + 1].number == mark.number && canOpen(marks[index + 1])
+        }
+        if mark.kind == .dash && text[mark.range.upperBound...].hasPrefix(" of ") { return true }
+        if mark.kind == .shortBullet && before(last).last == "." && text[mark.range].first?.isLowercase == true { return true }
+        return paused(mark) && !adjacent(last, mark) && (mark.kind == .dash || text[mark.range].last == ".")
+    }
+
+    private static func abbreviated(_ prefix: String) -> Bool {
+        guard prefix.last == ".", let word = prefix.split(whereSeparator: \.isWhitespace).last else { return false }
+        return ["mr.", "ms.", "mrs.", "dr.", "prof.", "st.", "vs.", "e.g.", "i.e.", "etc.", "no."].contains(word.lowercased())
+    }
+
     private func canOpen(_ mark: Mark) -> Bool {
         let prefix = before(mark)
         guard let last = prefix.last else { return true }
-        if last == ".", let title = prefix.split(separator: " ").last,
-           ["mr.", "ms.", "mrs.", "dr.", "prof."].contains(title.lowercased()) { return false }
+        if Self.abbreviated(prefix) { return false }
         if last.isNewline || ".!?:".contains(last) { return true }
         if mark.isItem && (Self.heading(prefix.trimmed) || prefix.lowercased().hasSuffix(" these")) { return true }
         return ",;".contains(last) && (paused(mark) || mark.kind == .next)
@@ -167,13 +214,16 @@ struct SpokenLists {
 
     private func accepts(_ run: [Mark], until end: String.Index, followsBreak: Bool) -> Bool {
         let first = run[0]
-        guard canOpen(first) || first.range.isEmpty || followsBreak else { return false }
+        let intro = run.count >= 3 && before(first).last == ","
+        guard canOpen(first) || first.range.isEmpty || followsBreak || intro else { return false }
         let bodies = zip(run, run.dropFirst().map(\.range.lowerBound) + [end]).map { mark, stop in
             text[mark.range.upperBound..<stop].drop(while: \.isWhitespace)
         }
         guard bodies.allSatisfy({ $0.contains { $0.isLetter || $0.isNumber } }) else { return false }
         if run.count == 1 {
-            return first.kind == .bullet && !first.range.isEmpty && (followsBreak || Self.singleBullet(bodies[0]))
+            guard first.kind == .bullet && !first.range.isEmpty && !text[first.range].lowercased().hasSuffix("points") else { return false }
+            return paused(first) || Self.singleBullet(bodies[0], short: followsBreak || first.range.lowerBound == text.startIndex
+                || before(first).last?.isNewline == true)
         }
         if first.number != 0 && !run.enumerated().allSatisfy({ $0.element.number == $0.offset + 1 }) { return false }
         return !isProse(run, bodies)
@@ -183,42 +233,55 @@ struct SpokenLists {
     /// together, without requiring a particular verb to start a real list.
     private func isProse(_ run: [Mark], _ bodies: [Substring]) -> Bool {
         let kind = run[0].kind
-        let starts = bodies.map { $0.prefix(while: \.isLetter).lowercased() }
+        let starts = bodies.map { $0.prefix { $0.isLetter || $0.isNumber }.lowercased() }
         if kind == .bullet {
-            // "Bullet point three contradicts bullet point five" refers to existing items.
-            return starts.allSatisfy(Self.numbers.contains) && bodies.last?.split(whereSeparator: \.isWhitespace).count == 1
+            if run.allSatisfy({ text[$0.range].lowercased().hasSuffix("points") }) { return true }
+            // "Bullet point one is vague. Bullet point two is fine." A third one is a list of amounts.
+            return run.count == 2 && run.allSatisfy { $0.kind == .bullet && !paused($0) }
+                && starts.allSatisfy { Int($0) != nil || Self.numbers.contains($0) }
         }
         if kind == .next { return bodies.allSatisfy { $0.split(whereSeparator: \.isWhitespace).count == 1 } }
         if kind == .numbered("bare") || kind == .numbered("ordinal") {
-            let written = text[run[0].range].first?.isNumber == true && text[run[0].range].last == "."
-            return !written && run.count < 3 || bodies.contains { String($0).trimmed.contains(". ") }
-                || starts.filter { Self.subjects.contains($0) }.count >= 2
-                || starts.contains("thank") && starts.contains("please")
+            if text[run[0].range].first?.isNumber == true && text[run[0].range].last == "." { return false }
+            if run.count < 3 || starts.contains("thank") && starts.contains("please") { return true }
+            if kind == .numbered("bare") && bodies.contains(where: { String($0).trimmed.contains(". ") }) { return true }
+            return starts.filter(Self.subjects.contains).count >= 2 && !starts.allSatisfy { $0 == "we" || $0 == "i" }
         }
-        // With no pause, the markers themselves can be the subjects of parallel
-        // clauses ("Dash called. Dash left.", "Step 1 takes ... while step 2 runs ...").
-        func predicate(_ word: String) -> Bool { Self.predicates.contains(word) || word.count > 3 && word.hasSuffix("ed") }
-        let predicates = starts.allSatisfy(predicate)
-        let thirdPerson = starts.allSatisfy { $0.hasSuffix("s") || predicate($0) }
-        let multiword = bodies.contains { String($0).trimmed.contains(" ") }
         if kind == .dash || kind == .shortBullet {
-            if kind == .shortBullet && starts.allSatisfy({ $0 == "train" || $0 == "trains" }) { return true }
+            if kind == .shortBullet && (starts.allSatisfy({ $0 == "train" || $0 == "trains" })
+                || run.count == 2 && bodies.contains { $0.contains(" is ") || $0.contains(" are ") }) { return true }
             if kind == .dash && starts.first == "to" { return true }
             if paused(run[0]) && !paused(run[1]) && bodies[0].contains(",") { return true }
             guard run.allSatisfy({ text[$0.range].first?.isUppercase == true && !paused($0) }) else { return false }
-            return predicates || thirdPerson && multiword
-                || bodies.contains { $0.contains(" is ") || $0.contains(" are ") || $0.contains(" were ") }
+            // "Dash called. Dash left." versus "Dash apples and pears. Dash carrots for soup."
+            let subjects = zip(starts, bodies).allSatisfy { word, body in
+                let second = body.split(whereSeparator: \.isWhitespace).dropFirst().first?.lowercased()
+                return Self.predicates.contains(word) || word.hasSuffix("ed")
+                    || word.hasSuffix("s") && second.map { !["for", "and", "with", "of", "are"].contains($0) } == true
+            }
+            let compound = starts.allSatisfy { $0.hasSuffix("s") } && bodies.contains { $0.contains(" are ") }
+            if run.count == 2 { return compound || subjects }
+            // Preserve a sequence of short actions by the same subject ending in present tense.
+            return subjects && starts.last?.hasSuffix("s") == true && bodies.dropLast().allSatisfy {
+                !$0.prefix(while: { $0 != "." }).contains(" ")
+            }
         }
-        let status: Set = ["done", "pending", "complete", "failed", "easy", "hard", "excellent", "poor"]
+        let status: Set = ["done", "pending", "complete", "failed", "easy", "hard", "excellent", "poor", "great", "terrible"]
         if starts.allSatisfy(status.contains), bodies.allSatisfy({ !$0.prefix(while: { $0 != "." }).contains(" ") }) { return true }
+        if run.count == 2 && String(bodies[0]).trimmed.hasSuffix(", and") { return true }
         guard run.allSatisfy({ !paused($0) }) else { return false }
         if kind == .numbered("point"), starts.allSatisfy({ SmallNumbers.units.contains($0) || $0 == "mg" || $0 == "percent" }) {
             return true
         }
-        if bodies.dropLast().contains(where: { String($0).trimmed.hasSuffix(", and") }) { return true }
-        return predicates || thirdPerson && multiword || starts.contains("of") || starts.contains("and")
-            || starts.first == "in" && starts.contains("is") || starts.contains("foot")
-            || starts.contains("reason") || bodies.allSatisfy { $0.contains(" here.") || $0.contains(" only.") }
+        // Parallel labels describe the steps themselves. A command or a question can
+        // otherwise start with any verb, including "address", "be" and "can".
+        let labels: Set = ["is", "are", "was", "were", "went", "took", "never", "failed", "passes", "fails", "takes", "runs"]
+        let descriptions: Set = ["covers", "shows", "resets", "checks", "explains", "describes"]
+        return before(run[0]).last == ":" && starts.allSatisfy(descriptions.contains)
+            || starts.allSatisfy(labels.contains) && !bodies.contains { $0.contains("?") }
+            || starts.contains("of") || starts.contains("and") || starts.first == "in" && starts.contains("is")
+            || starts.contains("foot") || starts.contains("reason") || bodies[0].contains(" here.") && bodies[1].contains(" is ")
+            || bodies.allSatisfy { $0.contains(" here.") || $0.contains(" only.") }
             || starts.allSatisfy { $0 == starts.first } && bodies.allSatisfy { $0.contains(" is ") || $0.contains(", ") }
     }
 
@@ -232,15 +295,15 @@ struct SpokenLists {
         let right = text[mark.range.upperBound...].drop(while: \.isBlank)
         let next = right.prefix(while: \.isLetter).lowercased()
         let last = left.last
-        let sentence = last.map { $0.isNewline || ".!?—”»".contains($0) } ?? true
+        let sentence = !Self.abbreviated(left) && (last.map { $0.isNewline || ".!?—”»".contains($0) } ?? true)
         // A previous spoken break is also the start of a salutation.
         let line = left.trimmingEnd { ",.".contains($0) }.components(separatedBy: "new line ").last ?? left
         let greeting = Self.salutation(line.split(separator: ",").last.map { String($0).trimmed } ?? "")
+        if ["and", "or"].contains(next) || next == "new" && !(mark.kind == .paragraph && sentence)
+            && right.prefix(8).lowercased() != "new line" { return false }
+        if ["tab,", "comma,", "space,", "return,"].contains(where: left.hasSuffix) { return false }
         if paused(mark) {
             guard sentence || last == ":" || last == "," || last == ";" else { return false }
-            if repeated { return true }
-            if ["and", "or", "new"].contains(next) { return false }
-            if ["tab,", "comma,", "space,", "return,"].contains(where: left.hasSuffix) { return false }
             if next == "old" || right.prefix(80).lowercased().contains(", old line") { return false }
             return next != "then" || greeting || !left.hasPrefix("after ")
         }
@@ -248,13 +311,15 @@ struct SpokenLists {
         // Unpaused title case can be a proper noun even when another command appears later.
         if text[mark.range].hasSuffix("Line"), right.first?.isUppercase == true,
            !repeated || !greeting { return false }
+        if mark.kind == .paragraph && sentence && !left.isEmpty && right.first?.isUppercase == true { return true }
         guard !["a", "the", "another", "that", "my", "our", "your", "their", "brand", "select", "literal", "says"].contains(previous),
               !previous.hasSuffix("'s"), !previous.hasSuffix("’s"),
               !["of", "about", "in", "for", "to", "is", "was", "means", "starts"].contains(next) else { return false }
         if right.isEmpty { return sentence || plain && listing || last == "," }
+        if repeated && (plain || last == ",") { return true }
         if right.first?.isNumber == true || right.first == "$" || right.hasPrefix("http") { return sentence || last == ":" }
-        if (greeting || repeated) && last == "," && right.first?.isUppercase == true { return true }
-        if plain && (between || greeting || repeated && !listing) { return true }
+        if greeting && last == "," { return line.contains(" ") || right.first?.isUppercase == true || right.contains(where: \.isWhitespace) }
+        if plain && (between || greeting) { return true }
         if plain && (listing || mark.kind == .paragraph) { return Self.startsSentence(right) }
         guard sentence || last == ":" else { return false }
         return right.first?.isUppercase == true || right.first?.isNewline == true
@@ -273,10 +338,10 @@ struct SpokenLists {
     ]
     private static let subjects: Set = ["i", "we", "he", "she", "it", "they", "you"]
 
-    private static func singleBullet(_ body: Substring) -> Bool {
+    private static func singleBullet(_ body: Substring, short: Bool) -> Bool {
         let words = body.lowercased().split(whereSeparator: \.isWhitespace).prefix(6).map { $0.trimmingCharacters(in: .punctuationCharacters) }
         guard let first = words.first, NumberWords.value(of: first) == nil else { return false }
-        return self.actions.contains(first) || first == "um" || (words.count <= 3 && words.allSatisfy { !self.predicates.contains($0) })
+        return self.actions.contains(first) || first == "um" || (short && words.count <= 3 && words.allSatisfy { !self.predicates.contains($0) })
     }
 
     private static func firstItem(_ prefix: Substring, boundary: Bool) -> Bool {

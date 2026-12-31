@@ -143,3 +143,20 @@ extension ReviewTests {
         #expect(finish("new line number one priority") == "new line number one priority")
     }
 }
+
+extension ReviewTests {
+    @Test func taughtNamesOverrideAutomaticMatching() {
+        let rule = VocabularyEntry(spoken: ["Vikram Roy"], written: "Vikram Rao")
+        let entries = [rule, VocabularyEntry(written: "Vikram Ray")]
+        #expect(finish("Ask Vikram Roy and Vikram Rai", entries: entries) == "Ask Vikram Rao and Vikram Rai")
+    }
+
+    @Test func proseGuardsApplyAcrossRepeatedBreaks() {
+        for text in ["Tab, new line, space, new line, and comma.",
+                     "New stock, new line, new look. Same shop, new line, same hours.",
+                     "Use a new line or a tab and a new line or a space."] {
+            #expect(finish(text) == text)
+        }
+        #expect(finish("Hi Jo, new line thanks for coming.", cleanup: true) == "Hi Jo,\nThanks for coming.")
+    }
+}
