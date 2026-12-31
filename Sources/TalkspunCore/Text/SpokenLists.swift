@@ -275,7 +275,8 @@ struct SpokenLists {
         }
         // Parallel labels describe the steps themselves. A command or a question can
         // otherwise start with any verb, including "address", "be" and "can".
-        let labels: Set = ["is", "are", "was", "were", "went", "took", "never", "failed", "passes", "fails", "takes", "runs"]
+        let labels: Set = ["is", "are", "was", "were", "went", "took", "never", "failed", "passes", "fails", "takes", "runs",
+                           "looks", "needs", "makes", "has", "seems", "feels", "sounds"]
         let descriptions: Set = ["covers", "shows", "resets", "checks", "explains", "describes"]
         return before(run[0]).last == ":" && starts.allSatisfy(descriptions.contains)
             || starts.allSatisfy(labels.contains) && !bodies.contains { $0.contains("?") }
@@ -411,7 +412,8 @@ struct SpokenLists {
         let sentence = words.count > 8 || (subject && words.count >= 2)
             || (first == "the" && words.count >= 3 && !words.dropFirst().allSatisfy { $0.first?.isUppercase == true })
             || words.contains { ["is", "are", "was", "were", "will", "has", "have"].contains($0.lowercased()) }
-        if !sentence && (result.hasSuffix(".") || (result.hasSuffix("?") && !heard.hasSuffix("?"))) { result.removeLast() }
+        let dotted = words.last.map { $0.dropLast().contains(".") } == true // "9 a.m."
+        if !sentence && (result.hasSuffix(".") && !dotted || (result.hasSuffix("?") && !heard.hasSuffix("?"))) { result.removeLast() }
         // Short reminders often end in a spoken time. Keep the word when the model wrote just the hour.
         if let last = heard.split(whereSeparator: \.isWhitespace).last,
            let hour = self.numbers.firstIndex(of: last.lowercased().trimmingEnd { $0 == "." }),

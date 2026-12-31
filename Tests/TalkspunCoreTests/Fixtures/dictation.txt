@@ -656,6 +656,12 @@ Bitte Talkspan öffnen.
 @language hi
 कल Talkspan भेजें।
 
+## Clauses about numbered things, and times in lists
+@cleanup off
+@language en
+Number one looks great. Number two needs work.
+Bullet point meet at 9 a.m. Bullet point send the report. => - Meet at 9 a.m.\n- Send the report
+
 ## Exact vocabulary takes priority
 @cleanup off
 @language en
