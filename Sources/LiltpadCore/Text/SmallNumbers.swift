@@ -32,6 +32,7 @@ enum SmallNumbers {
         """))
     /// What can follow a time. "At one point" and "by one person" are not times.
     private static let afterClock = days.union(set("and because every for in instead just next not on or this when with"))
+    private static let modals = set("can can't cannot could may might must should will would")
     private static let links = set("to until till by point plus minus times - –")
     private static let hours: Set = ["noon", "midnight"]
 
@@ -73,6 +74,8 @@ enum SmallNumbers {
         func isPair(_ link: String, _ other: Int) -> Bool { self.links.contains(link) && cores.indices.contains(other) && self.words.contains(cores[other]) }
         if isPair(before, index - 2) || isPair(after, index + 2) { return false }
         if before == "by" && index > 1 && cores[index - 2] == cores[index] || after == "by" && index + 2 < cores.count && cores[index + 2] == cores[index] { return false }
+        // "By the gate one can see the lake." No gate has that number.
+        if cores[index] == "1", self.modals.contains(after) { return false }
         if self.units.contains(after) || self.months.contains(after) || self.months.contains(before) || self.labels.contains(before) { return true }
         if self.spans.contains(after) { return cores[index] != "1" }
         if !before.isEmpty, isNumber(index - 1) || (self.links.contains(before) && isNumber(index - 2)) { return true }

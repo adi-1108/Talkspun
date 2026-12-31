@@ -24,6 +24,13 @@
 	<string>public.app-category.productivity</string>
 	<key>LSUIElement</key>
 	<true/>
+	<!-- Without this, macOS keeps the large buffers of every decode for reuse, up to 200 MB of them, and counts them as
+	     Liltpad's. Decoding takes the same time either way. -->
+	<key>LSEnvironment</key>
+	<dict>
+		<key>MallocLargeCache</key>
+		<string>0</string>
+	</dict>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
