@@ -43,6 +43,10 @@ extension SpeechPass {
         }
     }
 
+    /// Seconds of detected speech that are worth a second look when the draft heard nothing. On 1,500 public clips, 1.5
+    /// brought back more right words than 2 and added none to clean reading.
+    private static let certain = 1.5
+
     private func reference(in samples: [Float]) -> Float? {
         var levels = [Float]()
         for word in self.pieces where word.text.contains(where: { $0.isLetter || $0.isNumber }) {
@@ -56,7 +60,7 @@ extension SpeechPass {
 
     /// The shortest three-word omissions in the public samples had just over one second of detected speech.
     /// Listen only in those gaps, with a little context on either side. Never commit a guess until the whole recording sets the reference level.
-    func recover(in samples: [Float], live: Bool = false, speechDuration: (ArraySlice<Float>) -> Double,
+    func recover(in samples: [Float], live: Bool = false, again: Bool = true, speechDuration: (ArraySlice<Float>) -> Double,
                  unwanted: () -> Bool, yield: () -> Void) throws {
         let second = Self.chunk, duration = Double(live ? self.pushed : samples.count) / Double(second)
         lazy var reference = self.reference(in: samples)
@@ -91,14 +95,29 @@ extension SpeechPass {
                 if live && until > self.pushed { continue }
                 let key = lower..<upper
                 if self.drafts[key] == nil {
-                    if speechDuration(audio) < 1 {
+                    let speech = speechDuration(audio)
+                    if speech < 1 {
                         self.drafts[key] = []
                         continue
                     }
-                    let range = offset..<min(samples.count, until)
-                    guard let draft = try self.draft(Array(samples[range]), offset: Double(offset) / Double(second), unwanted: unwanted, yield: yield) else { continue }
                     let window = Double(lower) / Double(second)..<Double(upper) / Double(second)
-                    self.drafts[key] = Array(gap.missing(in: draft, within: window))
+                    func listen(_ range: Range<Int>, alone: Bool) throws -> ArraySlice<Piece>? {
+                        guard var draft = try self.draft(Array(samples[range]), offset: Double(range.lowerBound) / Double(second),
+                                                         unwanted: unwanted, yield: yield) else { return nil }
+                        // "new paragraph 2..." is how a word sounds that was cut in half.
+                        if alone, draft.last?.text.hasSuffix("...") == true { draft.removeLast() }
+                        return gap.missing(in: draft, within: window)
+                    }
+                    guard var found = try listen(offset..<min(samples.count, until), alone: false) else { continue }
+                    // The draft can skip the same phrase again when it hears the same neighbours. Then listen to the gap
+                    // by itself. Where it is cut changes how much comes back, so keep the fullest of three.
+                    if found.isEmpty, speech >= Self.certain {
+                        for margin in [2400, 0, 4800] {
+                            let words = try listen(max(0, lower - margin)..<min(samples.count, upper + margin), alone: true) ?? []
+                            if words.count > found.count { found = words }
+                        }
+                    }
+                    self.drafts[key] = Array(found)
                 }
                 guard !live, let words = self.drafts[key], !words.isEmpty else { continue }
                 // A loud omitted phrase may share its gap with a quiet second voice. Check the proposed
@@ -117,6 +136,10 @@ extension SpeechPass {
         if !result.isEmpty {
             result += self.pieces[copied...]
             self.pieces = result
+            // A phrase that came back can leave a smaller gap beside it.
+            if again {
+                try self.recover(in: samples, again: false, speechDuration: speechDuration, unwanted: unwanted, yield: yield)
+            }
         }
     }
 

@@ -189,6 +189,16 @@ private let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map 
         #expect(try await self.dictate(samples, to: speech, utterance: 1) == result)
     }
 
+    /// The search and the first draft both skip the opening of these. Only the gap by itself brings it back.
+    @Test(arguments: ["Daniel", "Samantha"]) func listensAgainWhenTheDraftSkipsTheSamePhrase(voice: String) async throws {
+        let speech = try await self.speech()
+        let samples = try await self.say("Thanks for the update. New paragraph. To answer your question, yes, we can deliver by Friday.", voice: voice)
+        let result = try await speech.transcribe(samples)
+        #expect(result.text.hasPrefix("Thanks for the update"), "\(result.text)")
+        #expect(result.text.lowercased().components(separatedBy: "to answer").count == 2, "\(result.text)")
+        #expect(try await self.dictate(samples, to: speech, utterance: 1) == result)
+    }
+
     @Test func aLateGapUsesRecordingTimeAndCanBeCancelled() async throws {
         let files = PackFolder(root: try #require(models))
         let voice = Voice(pack: "en-ru-uk", language: "en")
