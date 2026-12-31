@@ -58,6 +58,7 @@ struct Scene {
         Scene(name: "dictate-listening-first-words") { model(listening("Good morning", seed: 4, seconds: 1)) },
         Scene(name: "dictate-listening-reduced-motion", stillThread: true) { model(listening(Demo.draft)) },
         Scene(name: "dictate-listening-long") { model(listening(Demo.longDraft, seed: 5, seconds: 24)) },
+        Scene(name: "dictate-list") { model(finished(Demo.list)) },
         Scene(name: "dictate-finished") { model(finished(Demo.hero)) },
         Scene(name: "dictate-finished-long") {
             model(finished(TranscriptRecord(date: Demo.now, text: Demo.long, heard: Demo.longHeard, place: "Notes", audioSeconds: 58, latencyMilliseconds: 540)))
@@ -120,6 +121,9 @@ struct Scene {
 
     static let pages: [Scene] = [
         Scene(name: "transcripts") { model { $0.page = .transcripts } },
+        Scene(name: "transcripts-list", model: {
+            model { $0.page = .transcripts; $0.transcripts.insert(Demo.list, at: 0) }
+        }, act: { press($0, keys: [125, 36]) }),
         Scene(name: "transcripts-open", model: { model { $0.page = .transcripts } }, act: { press($0, keys: [125, 125, 125, 125, 36]) }),
         Scene(name: "transcripts-correction", model: {
             model {
@@ -164,7 +168,10 @@ struct Scene {
         Scene(name: "vocabulary-empty") { model { $0.page = .vocabulary; $0.vocabulary = [] } },
         Scene(name: "files") { model { $0.page = .files; $0.files = Demo.files } },
         Scene(name: "files-empty") { model { $0.page = .files } },
-        Scene(name: "settings", size: CGSize(width: 1000, height: 1180)) {
+        Scene(name: "settings-lists", size: CGSize(width: 1000, height: 1280)) {
+            model { $0.page = .settings; $0.preferences.cleanup = false; $0.preferences.spokenSymbols = false }
+        },
+        Scene(name: "settings", size: CGSize(width: 1000, height: 1280)) {
             model { $0.page = .settings; $0.packs[1].state = .downloading(0.35) }
         },
         Scene(name: "settings-typing-off") { model { $0.page = .settings; $0.typing = .denied } },

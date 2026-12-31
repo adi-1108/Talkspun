@@ -3,6 +3,13 @@ import Testing
 @testable import TalkspunUI
 
 struct CorrectionTests {
+    @Test func comparisonPreservesLinesAndNumbering() {
+        let written = "Plan:\n1. Buy seeds\n2. Plant them\n\nWe can start."
+        let diff = WordDiff(heard: "plan number one buy seeds number two plant them new paragraph we can start", written: written)
+        #expect(diff.sentences.count == 1)
+        #expect(String(WordDiff.text(diff.written) { _ in }.characters) == written)
+    }
+
     @Test func oneFixKeepsTheHeardWords() throws {
         let record = TranscriptRecord(text: "Try Talkspan, please.", heard: "try talk span please")
         let fix = try #require(Correction(record, edited: "Try Talkspun, please."))

@@ -103,6 +103,11 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
     @MainActor private func deliver(_ text: String, to destination: Destination) async -> InsertOutcome {
         guard !text.isEmpty else { return .inserted }
         let app = destination.appName.isEmpty ? "the app" : destination.appName
+        // A terminal can run each line even on a single paste. Leave it for the user to review.
+        let multiline = text.contains(where: \.isNewline)
+        if multiline, Self.mayRunCommands(destination) {
+            return self.copyForReview(text)
+        }
         guard TypingAccess.allows(destination.bundleID) else {
             return self.copy(text, because: TypingAccess.isPartial
                 ? "macOS does not let Talkspun type in \(app)." : "Talkspun is not allowed to type in other apps yet.")
@@ -111,7 +116,23 @@ public final class TextInserter: TextInserting, @unchecked Sendable {
             return self.copy(text, because: destination.processID == nil ? "No app was in front." : "\(app) was closed.")
         }
         let field = await self.onQueue { self.fields.last { $0.id == destination.fieldID }?.field } ?? FocusedField(process: process)
+        if multiline, await self.onQueue({ field.mayRunCommands }) {
+            return self.copyForReview(text)
+        }
         return await self.deliver(text, to: field, named: app)
+    }
+
+    private static func mayRunCommands(_ destination: Destination) -> Bool {
+        let app = (destination.appName + " " + (destination.bundleID ?? "")).lowercased()
+        return ["terminal", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper", "tabby", "term2",
+                "termius", "rio-terminal", "contour", "shell", "ssh", "waveterm", "terminator", "xterm"].contains(where: app.contains)
+            || destination.windowTitle?.localizedCaseInsensitiveContains("terminal") == true
+    }
+
+    @MainActor private func copyForReview(_ text: String) -> InsertOutcome {
+        ClipboardLoan.copy(text, to: self.board)
+            ? .copied(reason: "Copied. Pasting lines here could run a command.")
+            : .copied(reason: "Pasting lines here could run a command. Review the text in Talkspun.")
     }
 
     @MainActor func deliver(_ text: String, to field: FocusedField, named app: String) async -> InsertOutcome {

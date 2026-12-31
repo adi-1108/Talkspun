@@ -108,6 +108,7 @@ enum Renderer {
         ("listening-start", Scene.listening("", seed: 5)),
         ("starting", { $0.phase = .starting }),
         ("finishing", { $0.phase = .finishing; $0.draft = Demo.draft }),
+        ("list", { $0.latest = Demo.list }),
         ("done", { $0.latest = Demo.hero }),
         ("notice", { $0.latest = Demo.hero; $0.notice = "Copied. Press ⌘V to paste" }),
         ("failed", { $0.phase = .failed("The microphone was unplugged") }),

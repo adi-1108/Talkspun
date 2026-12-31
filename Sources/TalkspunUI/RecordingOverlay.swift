@@ -106,7 +106,8 @@ private struct OverlayStrip: View {
     private static let baseline: CGFloat = 23
 
     var body: some View {
-        let words = self.words
+        // The strip is one line high. Show the breaks without hiding earlier rows above the window.
+        let words = self.words.replacingOccurrences(of: "\n", with: " ↵ ")
         let measured = Self.measure(words)
         let shown = min(measured, self.column)
         let shape = RoundedRectangle.soft(14)

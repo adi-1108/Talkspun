@@ -27,6 +27,13 @@ private func record(_ text: String, at seconds: Double = 0, place: String = "Not
 struct StoreTranscriptTests {
     private let folder = Folder()
 
+    @Test func searchFindsWordsOnDifferentLines() throws {
+        let store = try TranscriptStore(url: self.folder.library)
+        let list = record("For the garden:\n- Shovel\n- Seeds\n- Gloves")
+        try store.add(list)
+        #expect(try store.search("seeds gloves", limit: 5, offset: 0) == [list])
+    }
+
     @Test func keepsEveryField() throws {
         let store = try TranscriptStore(url: self.folder.library)
         var full = record("Grüße an Zoë 🔥\nZeile zwei", at: 0.123456)
@@ -222,6 +229,7 @@ struct StoreSettingsTests {
         let store = PreferencesStore(url: self.file)
         #expect(store.load() == Preferences())
         var changed = Preferences()
+        changed.lists = false
         changed.cleanup = false
         changed.packs = ["fr-de", "en-ru-uk"]
         changed.microphoneID = "usb"
@@ -234,6 +242,7 @@ struct StoreSettingsTests {
     @Test func unknownMissingAndWrongKeysAreFine() throws {
         try PrivateFile.write(Data(#"{"cleanup": false, "sounds": "loud", "madeUp": [1, 2]}"#.utf8), to: self.file)
         var expected = Preferences()
+        #expect(expected.lists)
         expected.cleanup = false
         #expect(PreferencesStore(url: self.file).load() == expected)
     }

@@ -101,6 +101,9 @@ struct SettingsView: View {
             Row("Clean up what I say", "Leaves out “um”, “you know” and repeats, and follows your corrections. English only.") {
                 Toggle("Clean up what I say", isOn: self.$model.preferences.cleanup)
             }
+            Row("Lists and new lines", "Say “bullet point”, “number one”, “new line” or “new paragraph”. English only.") {
+                Toggle("Lists and new lines", isOn: self.$model.preferences.lists)
+            }
             Row("Write symbols I name", "Say “literal comma”, “literal new line” or “fire emoji” to get the real thing.") {
                 Toggle("Write symbols I name", isOn: self.$model.preferences.spokenSymbols)
             }

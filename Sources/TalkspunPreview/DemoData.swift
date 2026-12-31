@@ -7,6 +7,10 @@ enum Demo {
     /// Twenty past five this afternoon, so the pictures do not depend on when they are made.
     static let now = Calendar.current.startOfDay(for: .now).addingTimeInterval(17.34 * 3600)
 
+    static let list = TranscriptRecord(date: now, text: "Things to buy:\n- Potting soil\n- Two tomato plants\n- Twine",
+                                       heard: "Things to buy, bullet point potting soil, bullet point two tomato plants, bullet point twine",
+                                       place: "Notes", language: "en", audioSeconds: 7, latencyMilliseconds: 220)
+
     static let packs: [LanguagePack] = [
         LanguagePack(id: "en-ru-uk", languages: ["English", "Russian", "Ukrainian"], downloadBytes: 33_400_935, state: .ready),
         LanguagePack(id: "fr-de", languages: ["French", "German"], downloadBytes: 32_274_593),

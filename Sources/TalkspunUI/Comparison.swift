@@ -162,14 +162,15 @@ struct WordDiff {
     struct Word: Equatable {
         var text: String
         var changed: Bool
+        var separator: String
     }
 
     var heard: [Word]
     var written: [Word]
 
     init(heard: String, written: String) {
-        let before = heard.split(whereSeparator: \.isWhitespace).map(String.init)
-        let after = written.split(whereSeparator: \.isWhitespace).map(String.init)
+        let before = heard.split(whereSeparator: \.isWhitespace)
+        let after = written.split(whereSeparator: \.isWhitespace)
         // Capitals and punctuation change in almost every sentence. Marking them would hide the words that matter.
         let difference = after.map(Self.key).difference(from: before.map(Self.key))
         var removed = Set<Int>(), added = Set<Int>()
@@ -179,19 +180,27 @@ struct WordDiff {
             case let .insert(offset, _, _): added.insert(offset)
             }
         }
-        self.heard = before.enumerated().map { Word(text: $1, changed: removed.contains($0)) }
-        self.written = after.enumerated().map { Word(text: $1, changed: added.contains($0)) }
+        func words(_ parts: [Substring], changed: Set<Int>) -> [Word] {
+            parts.enumerated().map { index, part in
+                let start = index == 0 ? part.base.startIndex : parts[index - 1].endIndex
+                return Word(text: String(part), changed: changed.contains(index), separator: String(part.base[start..<part.startIndex]))
+            }
+        }
+        self.heard = words(before, changed: removed)
+        self.written = words(after, changed: added)
     }
 
     var isEmpty: Bool { !self.heard.contains(where: \.changed) && !self.written.contains(where: \.changed) }
 
-    private static func key(_ word: String) -> String {
+    private static func key(_ word: Substring) -> String {
         let bare = word.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .punctuationCharacters)
-        return bare.isEmpty ? word : bare
+        return bare.isEmpty ? String(word) : bare
     }
 
     /// The written sentences, each with the part of the recording it came from.
     var sentences: [(heard: [Word], written: [Word])] {
+        // Keep lists together. The period in "1." does not end a sentence.
+        if self.written.contains(where: { $0.separator.contains(where: \.isNewline) }) { return [(self.heard, self.written)] }
         // Unchanged words appear in the same order on both sides, which ties the two texts together.
         let anchors = self.heard.indices.filter { !self.heard[$0].changed }
         var result: [(heard: [Word], written: [Word])] = []
@@ -241,8 +250,10 @@ struct WordDiff {
         while index < words.count {
             var end = index + 1
             while end < words.count, words[end].changed == words[index].changed { end += 1 }
-            var run = AttributedString(words[index..<end].map(\.text).joined(separator: " "))
-            if words[index].changed {
+            if index > 0 || words[index].separator.contains(where: \.isNewline) { result += AttributedString(words[index].separator) }
+            var run = AttributedString(words[index].text + words[(index + 1)..<end].map { $0.separator + $0.text }.joined())
+            // An underline under a bullet looks like an equals sign.
+            if words[index].changed && words[index].text != "-" {
                 // The comma after a new word is not part of the mark.
                 let tail = run.characters.reversed().prefix { ",.;:!?".contains($0) }.count
                 let body = run.characters.index(run.endIndex, offsetBy: -tail)
@@ -251,7 +262,6 @@ struct WordDiff {
                 run.replaceSubrange(run.startIndex..<body, with: marked)
             }
             result += run
-            if end < words.count { result += AttributedString(" ") }
             index = end
         }
         return result

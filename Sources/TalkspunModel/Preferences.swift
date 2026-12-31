@@ -17,6 +17,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var cleanup = true
     /// Write "literal comma", "literal new line" or "fire emoji" as the symbol.
     public var spokenSymbols = true
+    public var lists = true
     /// Match similar spellings in addition to the user's exact rules.
     public var automaticMatching = true
     public var sounds = true
@@ -42,6 +43,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         self.mutedLanguages = read(.mutedLanguages, base.mutedLanguages)
         self.cleanup = read(.cleanup, base.cleanup)
         self.spokenSymbols = read(.spokenSymbols, base.spokenSymbols)
+        self.lists = read(.lists, base.lists)
         self.automaticMatching = read(.automaticMatching, base.automaticMatching)
         self.sounds = read(.sounds, base.sounds)
         self.overlay = read(.overlay, base.overlay)

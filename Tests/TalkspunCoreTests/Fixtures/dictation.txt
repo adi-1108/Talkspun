@@ -688,3 +688,142 @@ I said literal Talkspan.
 Please check Talkspan@example.org.
 Please leave /tmp/Talkspan alone.
 Open Talkspan's notes. => Open Talkspun's notes.
+
+## Spoken lists
+Things to buy, bullet point milk, bullet point two eggs, bullet point bread => Things to buy:\n- Milk\n- Two eggs\n- Bread
+Bullet point, milk. Next bullet, cheese. Next point bread. => - Milk\n- Cheese\n- Bread
+Bullet points: Bullet milk, bullet bread. => Bullet points:\n- Milk\n- Bread
+bulletpoint iPhone charger bullet point five dollars bullet point fire emoji => - iPhone charger\n- $5\n- 🔥
+Dash apples, dash pears => - Apples\n- Pears
+bullet point um call call Maya at four, no, five => - Call Maya at five
+bullet point buy apples bullet point send four, no, five euros => - Buy apples\n- Send €5
+I spoke to the team. Bullet point I will call them tomorrow. Bullet point new chairs. => I spoke to the team.\n- I will call them tomorrow.\n- New chairs
+number one call the bank number two send the invoice number three book a room => 1. Call the bank\n2. Send the invoice\n3. Book a room
+Point one, wash. Point two, dry. => 1. Wash\n2. Dry
+Step 1. Prepare the soil. Step 2. Plant seeds. => 1. Prepare the soil\n2. Plant seeds
+Number 1 pack socks, number 2 pack shoes => 1. Pack socks\n2. Pack shoes
+1. Open the door. 2. Close the door. => 1. Open the door\n2. Close the door
+1, wash, 2, dry, 3, fold => 1. Wash\n2. Dry\n3. Fold
+one, wash, two, dry, three, fold => 1. Wash\n2. Dry\n3. Fold
+First wash, second dry, third fold. => 1. Wash\n2. Dry\n3. Fold
+bullet point coffee end list we can start now => - Coffee\nWe can start now.
+bullet point milk end of list I will pay for it => - Milk\nI will pay for it.
+number one buy milk number two buy tea new paragraph we can go home now => 1. Buy milk\n2. Buy tea\n\nWe can go home now.
+bullet point milk new line we can leave now => - Milk\nWe can leave now.
+@name Talkspun
+bullet point open Talkspan, bullet point close Talkspan => - Open Talkspun\n- Close Talkspun
+
+## List at the cursor
+@before Shopping:
+bullet point tea bullet point coffee => \n- Tea\n- Coffee
+@before Shopping:\n
+bullet point tea => - Tea
+
+## Spoken breaks
+new line => \n
+new paragraph => \n\n
+Hello, new line, world => Hello\nWorld
+I am ready. New paragraph. We can go now. => I am ready.\n\nWe can go now.
+We are ready new line => We are ready.\n
+New line please call me => \nPlease call me.
+
+## Lists without cleanup
+@cleanup off
+bullet point apples, next bullet iPhone cases => - Apples\n- iPhone cases
+Milk, new line, two eggs => Milk\ntwo eggs
+
+## Ordinary words about lists and lines
+@cleanup off
+We opened a new line of products
+add a new line to the file
+write a new paragraph about bees
+First next line second
+first new line second
+We need a new line
+New line of credit approved
+New paragraph about bees
+The bullet hit the wall
+Bullet trains are fast
+A bullet point is missing
+The next point is important
+Dash to the station
+Add a dash of salt
+This is the number one reason
+number one reason to stay
+at one point two people left
+step one foot closer
+Step one foot closer, step two feet back
+first of all, second thoughts, third time lucky
+First place, second place, third place
+First do this, second do that
+I have one, two, three apples
+one, two, three apples
+1, 2, 3, 4, 5
+Please call 1, 212, 555, 0123
+number one call me number three leave
+number two call me number three leave
+We need one, two workers, three trucks
+We reached point one and passed point two
+The number one seed beat the number two seed
+One of us, two of them, three of you
+Use `bullet point milk bullet point bread` here
+`new line`
+literal bullet point milk
+literal number one wash number two dry
+@language de
+bullet point Brot, bullet point Butter
+
+## Item boundaries
+@cleanup off
+bullet milk bullet bread => - Milk\n- Bread
+dash rice dash beans => - Rice\n- Beans
+bullet point first aid, bullet point two, no, three bandages => - First aid\n- Two, no, three bandages
+number one get two, number two get three => 1. Get two\n2. Get three
+Bullet points. Milk. Next bullet tea. => Bullet points:\n- Milk\n- Tea
+Bullet points: dash red, dash blue => Bullet points:\n- Red\n- Blue
+One, wash two, rinse three, dry => 1. Wash\n2. Rinse\n3. Dry
+First open the file second edit it third save it => 1. Open the file\n2. Edit it\n3. Save it
+Bullet point the gate broke. Next point I fixed it. => - The gate broke.\n- I fixed it.
+Bullet point milk. End of list. => - Milk
+Bullet point look at the bullet hole, next bullet tea => - Look at the bullet hole\n- Tea
+bullet point new line of credit, next point a new paragraph about bees => - New line of credit\n- A new paragraph about bees
+bullet point bread, new paragraph, bullet point butter => - Bread\n\n- Butter
+Hello new line, World => Hello\nWorld
+
+## More ordinary prose
+@cleanup off
+Bullet hit the fence. Bullet went through.
+Bullet point is the name of a symbol.
+Bullet points are useful in slides
+Dash to the shop, dash home
+We can dash out and dash back
+New lines make the text easier to read
+Write the new paragraph
+The first step is to walk, the second is to run, the third is to stop
+First I had second thoughts about third grade
+First, I finished second, he finished third
+First place went to a second grader in the third heat
+One, two, three, four, five
+one, two, three, four
+At one, call the bank, at two, send it, at three, leave
+Number one reason for this, number two reason for that
+At point one we stopped, at point two we rested
+Open the file and select new line
+1.5 liters, 2.5 kilos, 3.5 meters
+Call one, five five five, two, six six six, three, seven seven seven
+
+## Lists after headings and pauses
+Things to buy bullet point oranges bullet point lemons => Things to buy:\n- Oranges\n- Lemons
+bullet point we won. bullet point I ran. => - We won.\n- I ran.
+bullet point apples, next point two bananas, next point three pears => - Apples\n- Two bananas\n- Three pears
+bullet point meet on Monday, no, Tuesday, bullet point call on Friday, no, Saturday => - Meet on Tuesday\n- Call on Saturday
+bullet point milk, new paragraph. We have a new line of products. => - Milk\n\nWe have a new line of products.
+@cleanup off
+1. apples 2. oranges => 1. Apples\n2. Oranges
+1, apples 2, oranges 3, pears => 1. Apples\n2. Oranges\n3. Pears
+Number one wash number two rinse number four fold
+Step one pack, step two ship, step two wait
+I heard "number one" and "number two"
+Bullet train tickets, bullet train schedules
+The label says new line
+I need to start a new paragraph

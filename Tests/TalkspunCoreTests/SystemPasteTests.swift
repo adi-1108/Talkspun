@@ -138,6 +138,34 @@ private final class FakeFocus: @unchecked Sendable {
 
     // MARK: - Delivery
 
+    @Test func aListIsOnePaste() async {
+        let list = "- One\n- Two"
+        var pastes = 0
+        let inserter = self.inserter {
+            pastes += 1
+            self.mine.read(after: .milliseconds(10)) {
+                #expect($0 == list)
+                self.field.receive($0)
+            }
+            return true
+        }
+        #expect(await self.insert(list, with: inserter) == .inserted)
+        #expect(pastes == 1)
+        await inserter.returnClipboard()
+    }
+
+    @Test func terminalsOnlyGetACopy() async {
+        let inserter = self.inserter { Issue.record("Unexpected paste"); return false }
+        for destination in [Destination(appName: "Terminal"), Destination(bundleID: "com.googlecode.iterm2"),
+                            Destination(appName: "Code", windowTitle: "Terminal — zsh"), Destination(appName: "Ghostty")] {
+            let text = "one\ntwo"
+            let outcome = await inserter.insert(text, into: destination)
+            guard case let .copied(reason) = outcome else { Issue.record("Expected a copy"); return }
+            #expect(reason.contains("command"))
+            #expect(self.mine.text == text)
+        }
+    }
+
     @Test func pasteWaitsForTheReadAndThenRestores() async {
         self.mine.copy("old")
         var received: String?
@@ -386,6 +414,12 @@ private final class FakeFocus: @unchecked Sendable {
         let command = CGEventFlags.maskCommand.rawValue | 0x8
         #expect(events.map(\.flags.rawValue) == [command, command, CGEventFlags.maskShift.rawValue])
         #expect(events.allSatisfy { $0.getIntegerValueField(.eventSourceUserData) == EventTap.ownEventMark })
+    }
+
+    @Test func lineBreaksNeverBecomeKeystrokes() {
+        for line in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+            #expect(PasteKey.chunks(of: "one" + line + "two").isEmpty)
+        }
     }
 
     @Test func typedTextIsNeverCutInsideACharacter() {

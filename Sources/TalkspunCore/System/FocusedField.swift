@@ -34,6 +34,14 @@ struct FocusedField: @unchecked Sendable {
 
     var windowTitle: String? { self.window?.string(kAXTitleAttribute) }
 
+    /// An editor or browser can host a terminal in an otherwise ordinary window.
+    var mayRunCommands: Bool {
+        guard let element, let role = element.string(kAXRoleAttribute), Self.maybeText.contains(role) else { return true }
+        return [kAXRoleDescriptionAttribute, kAXDescriptionAttribute, kAXTitleAttribute].contains {
+            element.string($0)?.localizedCaseInsensitiveContains("terminal") == true
+        }
+    }
+
     /// Up to `limit` characters before the cursor. Empty when the app does not tell, and always for passwords.
     func textBeforeCursor(limit: Int = 200) -> String {
         guard let element = self.element, element.string(kAXSubroleAttribute) != kAXSecureTextFieldSubrole,

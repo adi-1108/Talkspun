@@ -22,6 +22,8 @@ Hold a key, say what you want to write, let go. The text lands where your cursor
   downloading a language, and [a check](scripts/check_network.sh) keeps it that way.
 - **Tidy.** It applies your corrections, takes out repeats and "you know", writes numbers and amounts, and knows
   "literal new line" and "fire emoji". It can only drop, keep and punctuate your words. It cannot make up new ones.
+- **Lists and new lines.** Say “bullet point” before each item, or “number one”, “number two” and so on.
+  Say “new line” or “new paragraph” after a pause. In terminals, Talkspun copies multiline text for you to review.
 - **Knows your names.** Add them to the vocabulary and it listens for them. With 20 names on
   the list, our test got 80% of them right instead of 62%.
 - **73 languages.** Download the ones you speak. Cleanup is English only for now: [help is welcome](CONTRIBUTING.md).

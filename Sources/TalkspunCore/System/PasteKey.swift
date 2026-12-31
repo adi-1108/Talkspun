@@ -60,8 +60,10 @@ enum PasteKey {
 
     /// Types the text as key events for one process. Slower to appear and easier for apps to get wrong than a paste.
     static func type(_ text: String, into process: pid_t) -> Bool {
+        let chunks = self.chunks(of: text)
+        guard !chunks.isEmpty else { return false }
         var events: [CGEvent] = []
-        for chunk in self.chunks(of: text) {
+        for chunk in chunks {
             for isDown in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: isDown) else { return false }
                 event.flags = []
@@ -78,6 +80,8 @@ enum PasteKey {
     static func chunks(of text: String, limit: Int = 200) -> [[UniChar]] {
         var chunks: [[UniChar]] = []
         for character in text {
+            // A chat app may interpret a typed line break as Send. Multiline text can only go by paste.
+            if character.isNewline { return [] }
             let units = Array(character.utf16)
             if let last = chunks.last, last.count + units.count <= limit {
                 chunks[chunks.count - 1] += units

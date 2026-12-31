@@ -35,7 +35,7 @@ struct TextTests {
             case "@language": scene.language = value
             case "@name": scene.vocabulary.append(VocabularyEntry(spoken: [], written: value))
             case "@app": scene.destination.appName = value
-            case "@before": scene.destination.precedingText = value
+            case "@before": scene.destination.precedingText = plain(value)
             case "@vocabulary", "@exact":
                 let pair = value.components(separatedBy: " => ")
                 scene.vocabulary.append(VocabularyEntry(spoken: pair[0].components(separatedBy: ", "), written: plain(pair[1]),
@@ -75,6 +75,20 @@ struct TextTests {
     func oddInputDoesNotBreakAnything(_ text: String) {
         _ = Self.finish(text)
         #expect(Self.finish(text, cleanup: false, symbols: false) == text)
+    }
+
+    @Test func listsHaveTheirOwnSwitch() {
+        var options = Preferences()
+        func finish(_ text: String) -> String {
+            Self.finisher.finish(text, language: "en", destination: Destination(), vocabulary: [], preferences: options)
+        }
+        options.spokenSymbols = false
+        #expect(finish("bullet point um send the file new line") == "- Send the file\n")
+        options.lists = false
+        options.cleanup = false
+        options.spokenSymbols = true
+        #expect(finish("bullet point milk new line") == "bullet point milk new line")
+        #expect(finish("literal new line") == "\n")
     }
 
     @Test func switchesTurnTheirPartOff() {
