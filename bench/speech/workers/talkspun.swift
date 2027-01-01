@@ -2,7 +2,7 @@
 //   talkspun live    the clip arrives at real speed, as from a microphone, and Talkspun works ahead as in the app
 //   talkspun whole   the clip arrives in one piece when the recording ends, as the other systems get it
 // One WAV path per line in, "ms <tab> peak MB <tab> text as heard" out. The time includes cleanup, not the pasting.
-// MODELS is the folder with the installed packs, PACKS a comma list (default en-ru-uk).
+// MODELS is the folder with the installed packs, PACKS a comma list (default en-ru-uk). ACCURATE=1 lets Apple write English.
 import AVFoundation
 import Darwin
 import TalkspunCore
@@ -16,8 +16,9 @@ import TalkspunModel
             FileHandle.standardError.write(Data("usage: MODELS=<folder> talkspun live|whole\n".utf8))
             exit(1)
         }
-        let speech = TinySpeech(models: URL(fileURLWithPath: models)), finisher = TextFinisher()
-        try await speech.prepare(packs: (environment["PACKS"] ?? "en-ru-uk").split(separator: ",").map(String.init))
+        let speech = AccurateSpeech(TinySpeech(models: URL(fileURLWithPath: models))), finisher = TextFinisher()
+        try await speech.prepare(packs: (environment["PACKS"] ?? "en-ru-uk").split(separator: ",").map(String.init), muted: [])
+        speech.isAccurate = environment["ACCURATE"] == "1" // Needs Apple's English model on this Mac.
         finisher.warmUp()
         var utterance = 0
         while let path = readLine() {
@@ -55,7 +56,7 @@ import TalkspunModel
     }
 
     /// The live text of the app. It shares the engine, so it belongs in the measurement. Same schedule as Dictation.swift.
-    static func drafts(from buffer: SampleBuffer, with speech: TinySpeech) -> Task<Void, Never> {
+    static func drafts(from buffer: SampleBuffer, with speech: any SpeechRecognizing) -> Task<Void, Never> {
         Task {
             var seen = 0
             while !Task.isCancelled {

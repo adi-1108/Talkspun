@@ -93,6 +93,7 @@ struct SettingsView: View {
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.app(.secondary, .small)).fixedSize()
             }
+            if let apple = self.model.appleModel { AccurateRow(state: apple, model: self.model) }
         }
     }
 
@@ -178,6 +179,43 @@ struct Row<Control: View>: View {
             self.control
         }
         .frame(minHeight: 32)
+    }
+}
+
+private struct AccurateRow: View {
+    let state: LanguagePack.State
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Row("More accurate English", self.help) {
+                HStack(spacing: 12) {
+                    if self.needsDownload {
+                        Button(self.state == .available ? "Download" : "Try again") { self.model.actions.installAppleModel() }
+                            .buttonStyle(.app(.secondary, .small))
+                    }
+                    Toggle("More accurate English", isOn: self.$model.preferences.accurate)
+                }
+            }
+            if case let .downloading(value) = self.state { ProgressRule(value: value, label: "Downloading Apple's English model") }
+        }
+    }
+
+    /// Switching it on downloads the model. This is for when that failed, or macOS has removed the model since.
+    private var needsDownload: Bool {
+        guard self.model.preferences.accurate else { return false }
+        if case .failed = self.state { return true }
+        return self.state == .available
+    }
+
+    private var help: String {
+        let use = "Apple's transcriber writes the final text. It makes fewer mistakes, but does not listen for your vocabulary."
+        switch self.state {
+        case .ready: return use
+        case .available: return "\(use) macOS downloads it from Apple once, about 370 MB."
+        case let .downloading(value): return "Downloading from Apple, \(value.formatted(.percent.precision(.fractionLength(0))))"
+        case let .failed(reason): return reason
+        }
     }
 }
 

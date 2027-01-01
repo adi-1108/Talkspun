@@ -97,7 +97,7 @@ import Testing
     }
 }
 
-private let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
 
 @Suite(.serialized, .enabled(if: models != nil)) struct SpeechModelTests {
     private static let folder = FileManager.default.temporaryDirectory.appending(path: "talkspun-say-\(UUID().uuidString)", directoryHint: .isDirectory)

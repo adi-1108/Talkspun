@@ -4,7 +4,7 @@
 import Foundation
 import TalkspunModel
 
-public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
+public final class TinySpeech: LanguageHearing, @unchecked Sendable {
     /// One recording that is decoded ahead of time. TinyASR finishes a sentence at each longer pause, so only the last
     /// one is left when the recording stops.
     private final class WorkAhead: @unchecked Sendable {
@@ -218,6 +218,22 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
 
     public func transcribe(_ samples: [Float], progress: (@Sendable (Double) -> Void)? = nil) async throws -> RecognizedSpeech {
         try await self.run(in: .files) { try self.decode(Self.padded(samples), for: .file(progress: progress)) }
+    }
+
+    /// False when the user speaks no English, or no pack that knows it is installed.
+    var canHearEnglish: Bool { self.stateLock.withLock { self.choice?.languages.contains("en") ?? false } }
+
+    /// What is spoken in a file, without writing it down.
+    func language(of samples: [Float]) async throws -> String {
+        try await self.run(in: .files) {
+            self.engineLock.lock()
+            defer {
+                self.releaseWhenIdle()
+                self.engineLock.unlock()
+            }
+            guard let choice = self.stateLock.withLock({ self.choice }) else { throw SpeechError.noPack }
+            return PackCatalog.base(of: self.voice(in: samples, among: choice).language)
+        }
     }
 
     /// Short words like "yes" or "stop" are only heard with a second of audio around them.

@@ -12,7 +12,7 @@ final class Controller {
     private let permissions = Permissions()
     private let microphone = MicrophoneCapture()
     private let packs: PackStore
-    private let speech: TinySpeech
+    private let speech: AccurateSpeech
     private let finisher = TextFinisher()
     private let transcripts: TranscriptStore
     private let vocabulary: VocabularyStore
@@ -27,6 +27,7 @@ final class Controller {
     private var awake: SleepGuard?
     private var search = 0
     private var isSearching = false
+    private var installsAppleModel = false
     private var importing: Task<Void, Never>?
     private var preparing: Task<Void, Never>?
 
@@ -34,7 +35,7 @@ final class Controller {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let models = folder.appending(path: "Models")
         self.packs = PackStore(folder: models)
-        self.speech = TinySpeech(models: models)
+        self.speech = AccurateSpeech(TinySpeech(models: models))
         self.transcripts = try TranscriptStore(url: folder.appending(path: "Transcripts.sqlite"))
         self.vocabulary = VocabularyStore(url: folder.appending(path: "Vocabulary.json"))
         self.preferences = PreferencesStore(url: folder.appending(path: "Preferences.json"))
@@ -75,6 +76,9 @@ final class Controller {
         track { [weak self] in self?.apply(model.preferences) }
         track { [speech] in speech.listen(for: model.vocabulary.filter(\.isNameCandidate).map(\.written)) }
         track { [weak self] in self?.follow(model.phase) }
+        track { [speech] in speech.isAccurate = model.preferences.accurate && model.appleModel == .ready }
+        // Asked only when it matters, so people who leave it off never load Apple's framework for it.
+        track { [weak self] in if model.page == .settings || model.preferences.accurate { self?.findAppleModel() } }
     }
 
     /// Permissions, microphones and the login item can change outside the app, so they are read again whenever it matters.
@@ -109,6 +113,7 @@ final class Controller {
         self.gesture.activation = new.activation
         if new.shortcut != old?.shortcut { self.listen() }
         if new.packs != old?.packs || new.mutedLanguages != old?.mutedLanguages { self.prepare() }
+        if let old, new.accurate, !old.accurate { self.installAppleModel() }
         if let old, new.launchAtLogin != old.launchAtLogin {
             do { try LoginItem.set(new.launchAtLogin) } catch { self.model.notice = "macOS did not allow opening at login" }
         }
@@ -192,6 +197,7 @@ final class Controller {
         actions.clearFiles = { [weak self] in self?.model.files.removeAll { if case .working = $0.state { false } else { true } } }
         actions.installPack = { [weak self] id in self?.install(id) }
         actions.removePack = { [weak self] id in self?.remove(id) }
+        actions.installAppleModel = { [weak self] in self?.installAppleModel() }
         actions.openSource = { NSWorkspace.shared.open(Links.source) }
         self.model.actions = actions
     }
@@ -266,6 +272,35 @@ final class Controller {
             self.model.preferences.packs.removeAll { $0 == id }
         } catch {
             self.model.notice = "The language could not be removed"
+        }
+    }
+
+    private func findAppleModel() {
+        Task { [weak self] in
+            let state = await AppleSpeech.state()
+            guard let self, !self.installsAppleModel else { return }
+            self.set(\.appleModel, state)
+        }
+    }
+
+    private func installAppleModel() {
+        guard !self.installsAppleModel, self.model.appleModel != .ready else { return }
+        self.installsAppleModel = true
+        self.model.appleModel = .downloading(0)
+        Task { [weak self] in
+            do {
+                try await AppleSpeech.install { done in
+                    Task { @MainActor in
+                        guard case let .downloading(shown) = self?.model.appleModel, done > shown else { return }
+                        self?.model.appleModel = .downloading(done)
+                    }
+                }
+                let state = await AppleSpeech.state()
+                self?.model.appleModel = state
+            } catch {
+                self?.model.appleModel = .failed("Apple's model could not be downloaded. \(error.localizedDescription)")
+            }
+            self?.installsAppleModel = false
         }
     }
 

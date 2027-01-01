@@ -172,7 +172,16 @@ struct Scene {
             model { $0.page = .settings; $0.preferences.cleanup = false; $0.preferences.spokenSymbols = false }
         },
         Scene(name: "settings", size: CGSize(width: 1000, height: 1280)) {
-            model { $0.page = .settings; $0.packs[1].state = .downloading(0.35) }
+            model { $0.page = .settings; $0.packs[1].state = .downloading(0.35); $0.appleModel = .ready; $0.preferences.accurate = true }
+        },
+        Scene(name: "settings-accurate-off", size: CGSize(width: 1000, height: 1280)) {
+            model { $0.page = .settings; $0.appleModel = .available }
+        },
+        Scene(name: "settings-accurate-downloading", size: CGSize(width: 1000, height: 1280)) {
+            model { $0.page = .settings; $0.appleModel = .downloading(0.4); $0.preferences.accurate = true }
+        },
+        Scene(name: "settings-accurate-failed", size: small) {
+            model { $0.page = .settings; $0.appleModel = .failed("Apple's model could not be downloaded. The Internet connection appears to be offline."); $0.preferences.accurate = true }
         },
         Scene(name: "settings-typing-off") { model { $0.page = .settings; $0.typing = .denied } },
     ]

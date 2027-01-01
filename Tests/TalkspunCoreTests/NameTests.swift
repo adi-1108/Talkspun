@@ -130,7 +130,8 @@ struct NameTests {
         #expect(throws: VocabularyStore.Problem.self) { try store.save([VocabularyEntry(written: "  ")]) }
         #expect(throws: VocabularyStore.Problem.self) { try store.save(saved + [VocabularyEntry(written: "zerodha")]) }
         var preferences = try JSONDecoder().decode(Preferences.self, from: Data("{}".utf8))
-        #expect(preferences.automaticMatching)
+        #expect(preferences.automaticMatching && !preferences.accurate)
+        preferences.accurate = true
         preferences.automaticMatching = false
         #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences)) == preferences)
     }

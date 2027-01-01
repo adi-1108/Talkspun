@@ -30,7 +30,7 @@ struct Bench {
         let cleanup = self.options.clean ? Cleanup() : nil
         let clock = ContinuousClock()
         // The first decode reads the weights from disk. That is not what the clips measure.
-        _ = try await speech.transcribe(AudioFile.samples(of: folder.appending(path: clips[0].name)))
+        _ = try await speech.transcribe(AudioFile.samples(of: folder.appending(path: clips[0].name)), progress: nil)
         for (index, clip) in clips.enumerated() {
             let samples = try await AudioFile.samples(of: folder.appending(path: clip.name))
             let start = clock.now

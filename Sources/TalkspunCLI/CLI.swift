@@ -6,15 +6,16 @@ import TalkspunModel
 @main
 struct CLI {
     static let usage = """
-    talkspun-cli transcribe [--json] [--clean] [--packs a,b] <audio or video files...>
+    talkspun-cli transcribe [--json] [--clean] [--accurate] [--packs a,b] <audio or video files...>
     talkspun-cli packs [--json]
     talkspun-cli install <pack>
-    talkspun-cli bench [--clean] [--packs a,b] <folder with .wav or .flac files and a .tsv of file<TAB>reference>
+    talkspun-cli bench [--clean] [--accurate] [--packs a,b] <folder with .wav or .flac files and a .tsv of file<TAB>reference>
 
-    --clean   also run the cleanup that the app runs on dictated text
-    --json    one JSON object per line
-    --packs   language packs to choose from; without it all installed ones
-    --models  folder of the language packs, if not \(PackStore.defaultFolder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+    --clean     also run the cleanup that the app runs on dictated text
+    --accurate  let Apple's transcriber write the English, if its model is on this Mac
+    --json      one JSON object per line
+    --packs     language packs to choose from; without it all installed ones
+    --models    folder of the language packs, if not \(PackStore.defaultFolder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
 
     Everything runs on this Mac. Only install uses the network.
     """
@@ -55,11 +56,15 @@ struct CLI {
         }
     }
 
-    static func recognizer(_ options: Options, _ store: PackStore) async throws -> TinySpeech {
+    static func recognizer(_ options: Options, _ store: PackStore) async throws -> AccurateSpeech {
         let packs = options.packs ?? store.catalog().filter { $0.state == .ready }.map(\.id)
         guard !packs.isEmpty else { throw Problem("No language pack is installed. Get one with: talkspun-cli install en-ru-uk") }
-        let speech = TinySpeech(models: options.models)
-        try await speech.prepare(packs: packs)
+        let speech = AccurateSpeech(TinySpeech(models: options.models))
+        try await speech.prepare(packs: packs, muted: [])
+        if options.accurate {
+            guard await AppleSpeech.state() == .ready else { throw Problem("Apple's English model is not on this Mac. Switch it on in Talkspun's settings.") }
+            speech.isAccurate = true
+        }
         return speech
     }
 
@@ -92,7 +97,7 @@ struct CLI {
             do {
                 let samples = try await AudioFile.samples(of: URL(fileURLWithPath: name))
                 let start = ContinuousClock.now
-                let result = try await speech.transcribe(samples)
+                let result = try await speech.transcribe(samples, progress: nil)
                 let text = finisher?.apply(to: result) ?? result.text
                 let time = (ContinuousClock.now - start).milliseconds
                 if options.json {
@@ -155,6 +160,7 @@ struct Options {
     var names: [String] = []
     var json = false
     var clean = false
+    var accurate = false
     var packs: [String]?
     var models = PackStore.defaultFolder
 
@@ -168,6 +174,7 @@ struct Options {
             switch next {
             case "--json": self.json = true
             case "--clean": self.clean = true
+            case "--accurate": self.accurate = true
             case "--packs": self.packs = try value(of: next).split(separator: ",").map(String.init)
             case "--models": self.models = URL(fileURLWithPath: try value(of: next), isDirectory: true)
             case "--": self.names += rest; rest = []

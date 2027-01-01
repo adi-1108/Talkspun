@@ -43,6 +43,8 @@ public final class AppModel {
     public var typingProblem: String?
     public var packs: [LanguagePack] = []
     public var microphones: [Microphone] = []
+    /// Apple's English model. Nil while it is not known, and on Macs that cannot run it.
+    public var appleModel: LanguagePack.State?
 
     // Library
     public var query = ""
@@ -92,6 +94,7 @@ public struct AppActions {
 
     public var installPack: (String) -> Void = { _ in }
     public var removePack: (String) -> Void = { _ in }
+    public var installAppleModel: () -> Void = {}
     public var openSource: () -> Void = {}
 
     public init() {}
