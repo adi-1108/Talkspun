@@ -26,13 +26,61 @@ struct SpokenLists {
         + #"(?:\#(numbers.joined(separator: "|"))|[1-9]\d?)(?=[.,]))[.,:;]?(?=\s|$)"#
     )
 
+    private static let overlapKeywords: Set<String> = Set(
+        ["new", "end", "next", "bullet", "bulletpoint", "bulletpoints", "dash", "number", "point", "step"]
+        + numbers + ordinals
+    )
+
+    /// True when a saved vocabulary phrase or spelling could overlap any list or line-break marker.
+    static func mayOverlapCommand(_ phrase: String) -> Bool {
+        if phrase.utf8.contains(where: { $0 >= 48 && $0 <= 57 }) { return true }
+        return phrase.lowercased().split { !$0.isLetter && !$0.isNumber }.contains { self.overlapKeywords.contains(String($0)) }
+    }
+
+    /// Single-pass UTF-8 scan for the 12 list/break triggers without repeated C-string allocations.
+    private static func hasCommandTrigger(_ text: String) -> Bool {
+        var str = text
+        return str.withUTF8 { bytes in
+            let n = bytes.count
+            @inline(__always) func eq(_ at: Int, _ s: StaticString) -> Bool {
+                let len = s.utf8CodeUnitCount
+                guard at + len <= n else { return false }
+                return s.withUTF8Buffer { needle in
+                    for k in 0..<len {
+                        let b = bytes[at + k]
+                        let lb = (b >= 65 && b <= 90) ? b + 32 : b
+                        if lb != needle[k] { return false }
+                    }
+                    return true
+                }
+            }
+            for i in 0..<n {
+                switch bytes[i] | 32 {
+                case 98: // b -> bullet
+                    if eq(i, "bullet") { return true }
+                case 100: // d -> dash
+                    if eq(i, "dash") { return true }
+                case 110: // n -> new , next point, number
+                    if eq(i, "new ") || eq(i, "number ") || eq(i, "next point") { return true }
+                case 115: // s -> step
+                    if eq(i, "step ") { return true }
+                case 112: // p -> point
+                    if eq(i, "point ") { return true }
+                case 116: // t -> third
+                    if eq(i, "third") { return true }
+                case 111: // o -> one, / one.
+                    if eq(i, "one,") || eq(i, "one.") { return true }
+                default:
+                    if bytes[i] == 49, i + 1 < n, bytes[i + 1] == 46 || bytes[i + 1] == 44 { return true } // 1. / 1,
+                }
+            }
+            return false
+        }
+    }
+
     static func layout(_ text: String, rules: VocabularyRules = VocabularyRules([])) -> Self? {
         // Most notes have none of these. Avoid tokenizing them or even compiling the patterns.
-        guard text.utf8.count <= 65536,
-              text.mentions("bullet") || text.mentions("new ") || text.mentions("dash") || text.mentions("next point")
-                || text.mentions("number ") || text.mentions("step ") || text.mentions("point ")
-                || text.mentions("third") || text.mentions("one,") || text.mentions("one.")
-                || text.mentions("1.") || text.mentions("1,") else { return nil }
+        guard text.utf8.count <= 65536, Self.hasCommandTrigger(text) else { return nil }
         let matches = self.marker.ranges(in: text)
         // Refuse the entire layout on pathological input. Thousands of tiny items would also
         // mean thousands of separate calls to the cleanup model.
@@ -91,23 +139,37 @@ struct SpokenLists {
 
     private func commands() -> [Mark] {
         var result: [Mark] = [], index = 0
-        let plain = !text.contains { $0.isNewline || ",;:.!?".contains($0) }
+        let body = text.trimmingEnd { $0.isWhitespace || ".!?…".contains($0) }
+        let plain = !body.contains { $0.isNewline || ",;:.!?".contains($0) }
         // Repeated line commands supply each other's missing pauses. A prose continuation
         // vetoes the group rather than leaving a half-formatted address or series.
-        func inGroup(_ mark: Mark) -> Bool { mark.kind == .line && (plain || canOpen(mark) || before(mark).last == ",") }
-        let lines = marks.filter(inGroup)
-        let grouped = lines.count > 1
-        let allowGroup = !grouped || lines.allSatisfy { isCommand($0, repeated: true, plain: plain, listing: false) }
-        func command(_ mark: Mark, listing: Bool, between: Bool = false) -> Bool {
-            if grouped && inGroup(mark) { return allowGroup }
-            return isCommand(mark, repeated: false, plain: plain, listing: listing, between: between)
+        func inGroup(_ i: Int) -> Bool {
+            let mark = marks[i]
+            guard mark.kind == .line else { return false }
+            if plain || canOpen(mark) || before(mark).last == "," { return true }
+            let left = before(mark).lowercased()
+            let previous = left.split(whereSeparator: \.isWhitespace).last ?? ""
+            guard !Self.prosePrevious.contains(previous), !previous.hasSuffix("'s"), !previous.hasSuffix("’s") else { return false }
+            if paused(mark) { return true }
+            let (clause, afterBreak) = clauseBefore(i)
+            guard afterBreak, !clause.isEmpty, clause.split(whereSeparator: \.isWhitespace).count <= 5 else { return false }
+            let right = text[mark.range.upperBound...].drop(while: \.isBlank)
+            return Self.isSignOff(clause) || right.first?.isUppercase == true
+        }
+        let lineIndices = marks.indices.filter(inGroup)
+        let grouped = lineIndices.count > 1
+        let allowGroup = !grouped || lineIndices.allSatisfy { isCommand(at: $0, repeated: true, plain: plain, listing: false) }
+        func command(at i: Int, listing: Bool, between: Bool = false) -> Bool {
+            if grouped && inGroup(i) { return allowGroup }
+            return isCommand(at: i, repeated: false, plain: plain, listing: listing, between: between)
         }
         while index < marks.count {
-            let first = marks[index]
-            let previous = index > 0 ? marks[index - 1] : nil
+            let firstIndex = index
+            let first = marks[firstIndex]
+            let previous = firstIndex > 0 ? marks[firstIndex - 1] : nil
             index += 1
             if !first.isItem {
-                if first.isBreak && command(first, listing: false) {
+                if first.isBreak && command(at: firstIndex, listing: false) {
                     result.append(first)
                 }
                 continue
@@ -171,7 +233,7 @@ struct SpokenLists {
             for i in inside {
                 let mark = marks[i]
                 let between = accepted && i + 1 < index && marks[i + 1].isItem && adjacent(mark, marks[i + 1])
-                if command(mark, listing: accepted, between: between) {
+                if command(at: i, listing: accepted, between: between) {
                     result.append(mark)
                 }
             }
@@ -291,46 +353,110 @@ struct SpokenLists {
         return word.isEmpty || subjects.contains(word) || ["thanks", "please", "regards"].contains(word)
     }
 
-    private func isCommand(_ mark: Mark, repeated: Bool, plain: Bool, listing: Bool, between: Bool = false) -> Bool {
+    private static let prosePrevious: Set<Substring> = [
+        "a", "the", "another", "that", "this", "my", "our", "your", "their", "brand", "select", "literal", "says", "whole", "same",
+    ]
+    private static let proseNext: Set<String> = ["of", "about", "in", "for", "to", "is", "was", "means", "starts"]
+
+    /// Text of the current line/clause before `marks[markIndex]`, and whether it directly follows an earlier break mark.
+    private func clauseBefore(_ markIndex: Int) -> (line: String, afterBreak: Bool) {
+        let end = marks[markIndex].range.lowerBound
+        var start = text.startIndex
+        var afterBreak = false
+        if markIndex > 0, marks[markIndex - 1].isBreak {
+            start = marks[markIndex - 1].range.upperBound
+            afterBreak = true
+        }
+        var slice = text[start..<end]
+        // Split at the last non-abbreviated sentence/line boundary inside this span.
+        var cursor = slice.endIndex
+        while cursor > slice.startIndex {
+            let prev = slice.index(before: cursor)
+            let ch = slice[prev]
+            if ch.isNewline || ":!?".contains(ch) || (ch == "." && !Self.abbreviated(String(slice[...prev]))) {
+                slice = slice[cursor...]
+                afterBreak = false
+                break
+            }
+            cursor = prev
+        }
+        let line = String(slice).trimmed.trimmingEnd { ",;.".contains($0) }.lowercased()
+        return (line, afterBreak)
+    }
+
+    private func isCommand(at markIndex: Int, repeated: Bool, plain: Bool, listing: Bool, between: Bool = false) -> Bool {
+        let mark = marks[markIndex]
         let left = before(mark).lowercased()
         let right = text[mark.range.upperBound...].drop(while: \.isBlank)
         let next = right.prefix(while: \.isLetter).lowercased()
         let last = left.last
         let sentence = !Self.abbreviated(left) && (last.map { $0.isNewline || ".!?—”»".contains($0) } ?? true)
-        // A previous spoken break is also the start of a salutation.
-        let line = left.trimmingEnd { ",.".contains($0) }.components(separatedBy: "new line ").last ?? left
-        let greeting = Self.salutation(line.split(separator: ",").last.map { String($0).trimmed } ?? "")
-        if ["and", "or"].contains(next) || next == "new" && !(mark.kind == .paragraph && sentence)
+        let (clause, afterBreak) = clauseBefore(markIndex)
+        let greeting = Self.salutation(clause)
+        let signOff = Self.isSignOff(clause)
+        if ["and", "or"].contains(next)
+            || next == "new" && !(mark.kind == .paragraph && (sentence || (paused(mark) && last == ",")))
             && right.prefix(8).lowercased() != "new line" { return false }
         if ["tab,", "comma,", "space,", "return,"].contains(where: left.hasSuffix) { return false }
-        if paused(mark) {
-            guard sentence || last == ":" || last == "," || last == ";" else { return false }
-            if next == "old" || right.prefix(80).lowercased().contains(", old line") { return false }
-            return next != "then" || greeting || !left.hasPrefix("after ")
-        }
         let previous = left.split(whereSeparator: \.isWhitespace).last ?? ""
-        // Unpaused title case can be a proper noun even when another command appears later.
-        if text[mark.range].hasSuffix("Line"), right.first?.isUppercase == true,
-           !repeated || !greeting { return false }
+        let prosePrev = Self.prosePrevious.contains(previous) || previous.hasSuffix("'s") || previous.hasSuffix("’s")
+        if paused(mark) {
+            if next == "old" || right.prefix(80).lowercased().contains(", old line") { return false }
+            if next == "then" && !greeting && left.hasPrefix("after ") { return false }
+            if sentence || last == ":" || last == "," || last == ";" { return true }
+            if signOff && afterBreak && !Self.proseNext.contains(next) { return true }
+            return repeated && !prosePrev && !Self.proseNext.contains(next)
+                && !clause.isEmpty && clause.split(whereSeparator: \.isWhitespace).count <= 5
+        }
         if mark.kind == .paragraph && sentence && !left.isEmpty && right.first?.isUppercase == true { return true }
-        guard !["a", "the", "another", "that", "my", "our", "your", "their", "brand", "select", "literal", "says"].contains(previous),
-              !previous.hasSuffix("'s"), !previous.hasSuffix("’s"),
-              !["of", "about", "in", "for", "to", "is", "was", "means", "starts"].contains(next) else { return false }
+        guard !prosePrev, !Self.proseNext.contains(next) else { return false }
+        // Unpaused title case can be a proper noun ("New Line Cinema") unless clearly in a greeting, sign-off or break group.
+        if text[mark.range].hasSuffix("Line"), right.first?.isUppercase == true {
+            if next == "cinema" { return false }
+            let inCorrespondence = greeting && (last == "," || afterBreak)
+            let inGroupBreak = repeated && (plain || last == "," || afterBreak)
+            if !inCorrespondence && !inGroupBreak && last != ":" && !(sentence && !left.isEmpty) { return false }
+        }
         if right.isEmpty { return sentence || plain && listing || last == "," }
         if repeated && (plain || last == ",") { return true }
+        if repeated && afterBreak && right.first?.isUppercase == true
+            && !clause.isEmpty && clause.split(whereSeparator: \.isWhitespace).count <= 5 { return true }
+        if signOff && afterBreak && (right.first?.isUppercase == true || right.first?.isNumber == true) { return true }
         if right.first?.isNumber == true || right.first == "$" || right.hasPrefix("http") { return sentence || last == ":" }
-        if greeting && last == "," { return line.contains(" ") || right.first?.isUppercase == true || right.contains(where: \.isWhitespace) }
-        if plain && (between || greeting) { return true }
+        if greeting && last == "," { return clause.contains(" ") || right.first?.isUppercase == true || right.contains(where: \.isWhitespace) }
+        if plain && (between || greeting || clause.hasPrefix("thanks for ")) { return true }
         if plain && (listing || mark.kind == .paragraph) { return Self.startsSentence(right) }
         guard sentence || last == ":" else { return false }
         return right.first?.isUppercase == true || right.first?.isNewline == true
     }
 
+    private static let openings: Set<String> = ["hi", "hello", "hey", "dear"]
+    private static let signOffWords: Set<String> = ["best", "regards", "thanks", "sincerely", "cheers"]
+    private static let openingPhrases: Set<String> = ["good morning", "good afternoon", "good evening"]
+    private static let signOffPhrases: Set<String> = [
+        "best regards", "warm regards", "kind regards", "thank you", "talk soon", "many thanks", "yours truly",
+        "yours sincerely", "all the best", "with thanks", "thanks again",
+    ]
+
+    private static func cleanWords(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: .punctuationCharacters).lowercased() }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func isSignOff(_ text: String) -> Bool {
+        let words = Self.cleanWords(text)
+        guard !words.isEmpty, words.count <= 3 else { return false }
+        if words.count == 1 { return Self.signOffWords.contains(words[0]) }
+        return Self.signOffPhrases.contains(words.joined(separator: " "))
+    }
+
     private static func salutation(_ text: String) -> Bool {
-        let first = text.split(separator: " ").first ?? ""
-        return ["hi", "hello", "hey", "dear", "best", "regards", "thanks", "sincerely", "cheers"].contains(first)
-            || ["good morning", "good afternoon", "good evening", "warm regards", "kind regards", "thank you",
-                "talk soon", "many thanks", "yours truly"].contains(text)
+        if Self.isSignOff(text) { return true }
+        let words = Self.cleanWords(text)
+        guard let first = words.first, words.count <= 4 else { return false }
+        if Self.openings.contains(first) { return true }
+        return words.count >= 2 && Self.openingPhrases.contains(words[0] + " " + words[1])
     }
 
     private static let predicates: Set = [
@@ -358,10 +484,30 @@ struct SpokenLists {
         "meet", "pick", "put", "read", "rinse", "save", "send", "take", "wash", "write",
     ]
 
+    private static let streetWords: Set<String> = [
+        "street", "st", "road", "rd", "lane", "ln", "avenue", "ave", "boulevard", "blvd", "drive", "dr", "way",
+        "court", "ct", "place", "pl", "parkway", "square", "sq", "terrace", "circle", "highway", "row",
+    ]
+
+    private func isAddress() -> Bool {
+        guard self.marks.count >= 2, self.marks.allSatisfy({ $0.kind == .line }) else { return false }
+        if self.text.first?.isNumber == true { return true }
+        var start = self.text.startIndex
+        for stop in self.marks.map(\.range.lowerBound) + [self.text.endIndex] {
+            let line = String(self.text[start..<stop]).trimmed
+            let words = Self.cleanWords(line)
+            if let first = words.first, first.first?.isNumber == true || NumberWords.value(of: first) != nil {
+                if words.count >= 2 && words.dropFirst().contains(where: Self.streetWords.contains) { return true }
+            }
+            start = stop
+            if let mark = self.marks.first(where: { $0.range.lowerBound == stop }) { start = mark.range.upperBound }
+        }
+        return false
+    }
+
     func write(after preceding: String, finish: (String, String, Bool) -> String) -> String {
         var result = "", start = self.text.startIndex, item = false, listing = false
-        let address = self.marks.count >= 2 && self.marks.allSatisfy { $0.kind == .line }
-            && self.text.first?.isNumber == true
+        let address = self.isAddress()
         func append(until end: String.Index, heading: Bool) {
             let original = String(self.text[start..<end]).trimmed
             let heard = original.trimmingEnd { $0 == "," || $0 == ";" }

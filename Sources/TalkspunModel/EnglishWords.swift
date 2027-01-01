@@ -15,7 +15,21 @@ public enum EnglishWords {
         "senor", "senora", "smartphone", "smartwatch", "startup", "webcam", "website", "wifi",
     ]
 
+    private static let cacheLock = NSLock()
+    private static var containsCache: [String: Bool] = [:]
+    private static var nameCache: [String: Bool] = [:]
+
     public static func contains(_ word: String) -> Bool {
+        if let hit = self.cacheLock.withLock({ self.containsCache[word] }) { return hit }
+        let found = self.computeContains(word)
+        self.cacheLock.withLock {
+            if self.containsCache.count >= 8192 { self.containsCache.removeAll(keepingCapacity: true) }
+            self.containsCache[word] = found
+        }
+        return found
+    }
+
+    private static func computeContains(_ word: String) -> Bool {
         if self.lookup(word) { return true }
         if word.hasSuffix("in"), self.lookup(word + "g") { return true }
         for suffix in ["ies", "ied", "ier", "iest"] where word.hasSuffix(suffix) {
@@ -30,7 +44,15 @@ public enum EnglishWords {
         return false
     }
 
-    public static func isName(_ word: String) -> Bool { self.lookup(word, capitalized: true) }
+    public static func isName(_ word: String) -> Bool {
+        if let hit = self.cacheLock.withLock({ self.nameCache[word] }) { return hit }
+        let found = self.lookup(word, capitalized: true)
+        self.cacheLock.withLock {
+            if self.nameCache.count >= 4096 { self.nameCache.removeAll(keepingCapacity: true) }
+            self.nameCache[word] = found
+        }
+        return found
+    }
 
     private static func lookup(_ word: String, capitalized: Bool = false) -> Bool {
         guard !word.isEmpty else { return false }

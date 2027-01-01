@@ -375,12 +375,13 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
             work.ready = nil
         }
         let chunk = SpeechPass.chunk
-        guard work.buffer.count >= (work.pass?.pushed ?? 0) + chunk else {
+        let available = work.buffer.count
+        guard available >= (work.pass?.pushed ?? 0) + chunk else {
             self.answerAhead(work, choice, hints)
             return 20
         }
 
-        let voice = self.voiceSoFar(count: work.buffer.count, choice) { work.buffer.range(from: 0, count: $0) }
+        let voice = self.voiceSoFar(count: available, choice) { work.buffer.range(from: 0, count: $0) }
         if work.pass?.voice != voice {
             // Another language than expected: starts over. On an error the final pass decodes from the start and reports it.
             work.pass = nil
@@ -390,11 +391,10 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         guard let pass = work.pass else { return nil }
         let start = pass.pushed
         let next = work.buffer.range(from: start, count: chunk)
-        guard next.count == chunk else { return 50 }
+        guard next.count == chunk else { return 5 }
         pass.advance(live: next)
-        if pass.nextGap < pass.pieces.count, pass.pushed >= 8 * chunk,
-           pass.pieces[pass.nextGap].start + 0.16 <= Double(pass.pushed / chunk) {
-            // Only read the hashed prefix. A stopped recording can interrupt a speculative draft at any chunk.
+        if pass.pushed >= 8 * chunk, pass.hasLiveGapReady() {
+            // Only copy the audio buffer when a >= 1 s gap actually exists to inspect.
             let samples = work.buffer.all()
             if samples.count >= pass.pushed {
                 try? pass.recover(in: samples, live: true, speechDuration: {

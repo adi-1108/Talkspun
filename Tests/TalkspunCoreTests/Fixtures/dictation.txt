@@ -1018,3 +1018,22 @@ Best regards, new line Jo, new line Sales => Best regards,\nJo\nSales
 Done. New paragraph, new hires start Friday. => Done.\n\nnew hires start Friday.
 Bullet point 20 chairs. Bullet point 5 tables. Bullet point 100 plates. => - 20 chairs\n- 5 tables\n- 100 plates
 Bullet point two needs numbers. Bullet point three is fine.
+
+## Emails and addresses with missed commas or title case
+@language en
+Hello, new paragraph. We can meet at noon. New paragraph. Thank you, New Line Nora. => Hello,\n\nWe can meet at noon.\n\nThank you,\nNora.
+Hello, new paragraph. We can meet at noon. New paragraph. Thank you, new line Nora. => Hello,\n\nWe can meet at noon.\n\nThank you,\nNora.
+Dear Ms. Lane, new paragraph, the room is booked at 10: New Paragraph: Kind Regards, New Line Owen. => Dear Ms. Lane,\n\nThe room is booked at 10:\n\nKind Regards,\nOwen.
+All set. New paragraph: best new line, Sam. => All set.\n\nBest\nSam.
+All set. New Paragraph: Best New Line Sam. => All set.\n\nBest\nSam.
+The file is sent. new line: thanks New line Leo. => The file is sent.\nThanks.\nLeo.
+Good afternoon, new paragraph. Your order shipped today. New paragraph: Warm Regards New Line Tara Sen New Line Support Desk. => Good afternoon,\n\nYour order shipped today.\n\nWarm Regards.\nTara Sen.\nSupport Desk.
+Seventeen Cedar Road, New Line, Austin New Line, Texas. => Seventeen Cedar Road\nAustin\nTexas.
+Mina Patel New Line, Twelve River Lane, New Line, Denver, New Line, Colorado. => Mina Patel\nTwelve River Lane\nDenver\nColorado.
+27 Mill Road new line Bath new line 12345. => 27 Mill Road\nBath\n12345.
+123 Oak Street New Line Portland New Line Oregon. => 123 Oak Street\nPortland\nOregon.
+Hi, Tom, New Line, thanks for the update. => Hi, Tom,\nThanks for the update.
+That covers the budget, new paragraph, new hires start Monday. => That covers the budget.\n\nNew hires start Monday.
+@cleanup off
+The studio was New Line Cinema.
+With their new line, sales grew. With our new line, costs fell.

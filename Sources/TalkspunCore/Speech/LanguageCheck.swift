@@ -59,26 +59,37 @@ final class LanguageCheck: @unchecked Sendable {
 
     /// Silero keeps up to 200 ms around each stretch of speech. Don't count room noise as a missed phrase.
     func speechDuration(in samples: ArraySlice<Float>) -> Double {
-        guard self.findsSpeech else { return 0 }
-        var speech = [Float](repeating: 0, count: samples.count)
+        guard self.findsSpeech, !samples.isEmpty else { return 0 }
+        let scratch = UnsafeMutablePointer<Float>.allocate(capacity: samples.count)
+        defer { scratch.deallocate() }
         return samples.withUnsafeBufferPointer {
-            Double(tinylid_speech(self.model, $0.baseAddress, $0.count, &speech)) / 16_000
+            Double(max(0, tinylid_speech(self.model, $0.baseAddress, $0.count, scratch))) / 16_000
         }
     }
 
     /// Which language of the repertoire is spoken, and the pack for it.
     func voice(in samples: [Float], among choice: Repertoire) -> Voice {
         let usual = choice.usual
-        var audio = Array(samples.prefix(60 * 16_000)) // Only the first 30 seconds of speech count.
-        var count = audio.count
+        let limit = min(samples.count, 60 * 16_000) // Only the first 30 seconds of speech count.
+        guard limit > 0 else { return usual }
+        let languageCount = Int(tinylid_num_languages(self.model))
+        guard languageCount > 0 else { return usual }
+        var probabilities = [Float](repeating: 0, count: languageCount)
+        let ok: Int32
         if self.findsSpeech {
             // Only the speech, so it hears a language and not the room.
-            var speech = [Float](repeating: 0, count: audio.count)
-            let written = Int(tinylid_speech(self.model, audio, audio.count, &speech))
-            if written >= 1600, written <= speech.count { (audio, count) = (speech, written) }
+            let speech = UnsafeMutablePointer<Float>.allocate(capacity: limit)
+            defer { speech.deallocate() }
+            let written = samples.withUnsafeBufferPointer { Int(tinylid_speech(self.model, $0.baseAddress, limit, speech)) }
+            if written >= 1600, written <= limit {
+                ok = tinylid_predict_parallel(self.model, speech, written, 16_000, 0, &probabilities)
+            } else {
+                ok = samples.withUnsafeBufferPointer { tinylid_predict_parallel(self.model, $0.baseAddress, limit, 16_000, 0, &probabilities) }
+            }
+        } else {
+            ok = samples.withUnsafeBufferPointer { tinylid_predict_parallel(self.model, $0.baseAddress, limit, 16_000, 0, &probabilities) }
         }
-        var probabilities = [Float](repeating: 0, count: Int(tinylid_num_languages(self.model)))
-        guard !probabilities.isEmpty, tinylid_predict_parallel(self.model, audio, count, 16_000, 0, &probabilities) == 0 else { return usual }
+        guard ok == 0 else { return usual }
 
         let covered = Set(choice.languages)
         var best = (language: usual.language, probability: Float(0))

@@ -34,21 +34,30 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
 
     private func finish(_ heard: String, language: String?, destination: Destination, rules: VocabularyRules,
                         preferences: Preferences) -> String {
+        // Compute English likelihood at most once per dictation (avoids double NLLanguageRecognizer calls).
+        var cachedEnglish: Bool?
+        func isEnglish() -> Bool {
+            if let v = cachedEnglish { return v }
+            let v = English.isLikely(heard)
+            cachedEnglish = v
+            return v
+        }
         // Cleanup knows English only. "Er" and "um" are real words in German, Dutch and Portuguese.
-        let cleans = preferences.cleanup && (language ?? "en") == "en" && English.isLikely(heard)
+        let cleans = preferences.cleanup && (language ?? "en") == "en" && isEnglish()
         if preferences.lists, language == nil || language == "en",
-           let layout = SpokenLists.layout(heard, rules: rules), cleans || English.isLikely(heard) {
+           let layout = SpokenLists.layout(heard, rules: rules), cleans || isEnglish() {
             return layout.write(after: destination.precedingText) { part, before, item in
                 self.finishPart(part, language: "en", destination: destination, rules: rules, preferences: preferences,
                                 cleans: cleans, before: before, item: item)
             }
         }
         return self.finishPart(heard, language: language, destination: destination, rules: rules, preferences: preferences,
-                               cleans: cleans, before: destination.precedingText, item: false)
+                               cleans: cleans, before: destination.precedingText, item: false, likelyEnglish: cachedEnglish)
     }
 
     private func finishPart(_ heard: String, language: String?, destination: Destination, rules: VocabularyRules,
-                            preferences: Preferences, cleans: Bool, before: String, item: Bool) -> String {
+                            preferences: Preferences, cleans: Bool, before: String, item: Bool,
+                            likelyEnglish: Bool? = nil) -> String {
         var text = cleans ? SplitCorrections.join(Asides.remove(from: Fillers.remove(from: heard))) : heard
         if item && cleans { text = SpokenLists.withoutRestart(text) }
         let applied = rules.apply(to: text)
@@ -69,7 +78,7 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
         // Cleanup and the cursor can both change the first capital of a name.
         guard preferences.automaticMatching && !rules.names.isEmpty else { return text }
         // A lone name gives the language recognizer little to go on.
-        let unknown = language == nil && (!heard.contains(where: \.isWhitespace) || (!preferences.cleanup && English.isLikely(heard)))
+        let unknown = language == nil && (!heard.contains(where: \.isWhitespace) || (!preferences.cleanup && (likelyEnglish ?? English.isLikely(heard))))
         guard language == "en" || cleans || unknown else { return text }
         return rules.names.apply(to: text, keeping: applied.exact, heard: heard)
     }

@@ -33,8 +33,8 @@ final class PackWeights: @unchecked Sendable {
         if PackFolder.hasBytes(files.paragraphs) {
             _ = tinyasr_set_para_file(models, files.paragraphs.path, &reason, reason.count)
         }
-        // Four threads beat five by about 6 % on an M5 Pro, three are slower again. The words are the same for any number.
-        let threads = min(Self.performanceCores, 4)
+        // Use up to 5 performance/super cores (5 Super cores on M5 Pro scale cleanly with lock-free par + SME2).
+        let threads = min(Self.performanceCores, 5)
         if threads > 1 { tinyasr_set_threads(models, threads) }
         self.pack = pack
         self.models = models
@@ -117,12 +117,30 @@ final class SpeechPass: @unchecked Sendable {
 
     /// Decodes the next chunk of `samples`. False when nothing is left. Gives up early when `unwanted` says so.
     func advance(_ samples: [Float], unwanted: () -> Bool) -> Bool {
+        self.advance(samples[...], unwanted: unwanted)
+    }
+
+    /// Zero-copy slice overload used by gap recovery drafts.
+    func advance(_ samples: ArraySlice<Float>, unwanted: () -> Bool) -> Bool {
         let count = min(Self.chunk, samples.count - self.pushed)
         guard count > 0 else { return false }
         samples.withUnsafeBufferPointer { tinyasr_file_push(self.file, $0.baseAddress! + self.pushed, count) }
         self.pushed += count
         self.collect(unwanted: unwanted)
         return true
+    }
+
+    /// Advances `nextGap` past short (< 1 s) intervals without copying audio. True when a >= 1 s gap is ready.
+    func hasLiveGapReady() -> Bool {
+        let duration = Double(self.pushed) / Double(Self.chunk)
+        while self.nextGap < self.pieces.count {
+            let end = self.pieces[self.nextGap].start
+            guard end + 0.16 <= duration else { return false }
+            let start = self.nextGap > 0 ? self.pieces[self.nextGap - 1].end : 0
+            if end - start >= 1 { return true }
+            self.nextGap += 1
+        }
+        return false
     }
 
     /// The same for one whole chunk of a recording that is still going on.
@@ -149,11 +167,13 @@ final class SpeechPass: @unchecked Sendable {
         }
     }
 
+    private let decoder = JSONDecoder()
+
     private func collect(unwanted: () -> Bool) {
         func time(_ seconds: Double) -> Double { max(0, ((seconds - Double(Self.leadIn) / 16_000) * 100).rounded() / 100) }
         while let json = tinyasr_file_next(self.file) {
-            let data = Data(bytes: json, count: strlen(json))
-            if let words = try? JSONDecoder().decode([Piece].self, from: data) {
+            let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: json), count: strlen(json), deallocator: .none)
+            if let words = try? self.decoder.decode([Piece].self, from: data) {
                 for word in words {
                     self.pieces.append(Piece(text: word.text, start: time(word.start), end: time(word.end), join: word.join))
                 }
