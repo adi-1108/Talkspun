@@ -4,8 +4,10 @@
 quantized models for 73 languages. Talkspun uses its C API as a static library for Apple silicon, in
 `Artifacts/TinyASR.xcframework`. The Swift package around it only makes the headers importable as `TinyASRBridge`.
 
-Built from commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84` (2026-12-29, library version 10), unchanged. To build it yourself,
-or after changing the commit in the script:
+Built from commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84` (2026-12-29, library version 10), with
+`BridgeSources/apple_sme2_accelerate.patch` applied (Apple Silicon SME2 `smopa`/`fmopa` for int8/QuantF/f32 with
+runtime `FEAT_SME2` detection for M1–M3 fallback, Accelerate `cblas_sgemm` attention, 16-wide NEON `sigmoid`/`tanh`,
+zero-allocation Silero VAD, and lock-free `chunks_mut`). To build it yourself, or after changing the commit in the script:
 
 ```bash
 bash BridgeSources/rebuild_xcframework.sh

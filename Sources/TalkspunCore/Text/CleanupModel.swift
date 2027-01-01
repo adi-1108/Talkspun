@@ -57,12 +57,14 @@ final class CleanupModel: @unchecked Sendable {
     private func answer(to text: String) -> String? {
         var text = text
         return text.withUTF8 { input in
-            guard !input.isEmpty, input.count <= Self.maximumBytes, !input.contains(0) else { return nil }
+            guard !input.isEmpty, input.count <= Self.maximumBytes,
+                  memchr(input.baseAddress, 0, input.count) == nil else { return nil }
             return self.lock.withLock {
                 guard let student = self.open() else { return nil }
                 var count = 0
                 // The answer lives in the student's own memory until the next call, so copy it inside the lock.
                 guard let answer = student_clean(student, input.baseAddress, input.count, &count) else { return nil }
+                if count == input.count, memcmp(answer, input.baseAddress, count) == 0 { return nil }
                 return String(bytes: UnsafeRawBufferPointer(start: answer, count: count), encoding: .utf8)
             }
         }

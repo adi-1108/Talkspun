@@ -21,6 +21,7 @@ let package = Package(
             publicHeadersPath: "include",
             linkerSettings: [
                 .linkedFramework("Foundation"),
+                .linkedFramework("Accelerate"),
             ]
         ),
     ]

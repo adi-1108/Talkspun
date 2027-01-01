@@ -7,6 +7,9 @@ import TalkspunModel
 struct VocabularyRules {
     struct Rule {
         fileprivate let spoken: NSRegularExpression
+        /// ASCII literal for fast substring pre-check before running `spoken`, or nil for non-ASCII patterns.
+        fileprivate let needle: String?
+        fileprivate let caseSensitive: Bool
         fileprivate let written: String
         fileprivate let output: NSRegularExpression
         /// Finds text that is already right, for an entry like "voice" → "Spun Voice" that would otherwise grow every time.
@@ -16,40 +19,71 @@ struct VocabularyRules {
     }
 
     private let rules: [Rule]
-    private let spellings: [NSRegularExpression]
+    private let anyCaseRules: [Rule]
+    private let commandRules: [Rule]
+    private let commandSpellings: [(needle: String?, regex: NSRegularExpression)]
     let names: NameMatcher
 
     func commandExclusions(in text: String) -> [NSRange] {
-        self.rules.flatMap { $0.spoken.ranges(in: text) } + self.spellings.flatMap { $0.ranges(in: text) }
+        guard !self.commandRules.isEmpty || !self.commandSpellings.isEmpty else { return [] }
+        var ranges: [NSRange] = []
+        for rule in self.commandRules {
+            if let needle = rule.needle, !text.mentions(needle) { continue }
+            ranges += rule.spoken.ranges(in: text)
+        }
+        for item in self.commandSpellings {
+            if let needle = item.needle, !text.mentions(needle) { continue }
+            ranges += item.regex.ranges(in: text)
+        }
+        return ranges
     }
 
     /// Longer phrases first, so "new york city" wins over "new york".
     init(_ entries: [VocabularyEntry]) {
         self.names = NameMatcher(entries)
         // A saved "Dash" protects the name but leaves the command "dash" available.
-        self.spellings = entries.filter { !$0.written.trimmed.isEmpty }.map { Self.wholeWords($0.written, caseSensitive: true) }
-        self.rules = entries.flatMap(Self.compile).sorted { $0.spoken.pattern.utf16.count > $1.spoken.pattern.utf16.count }
+        // Only entries that could overlap a list/break marker need to be checked during SpokenLists parsing.
+        var commandSpellings: [(needle: String?, regex: NSRegularExpression)] = []
+        for entry in entries where !entry.written.trimmed.isEmpty {
+            if SpokenLists.mayOverlapCommand(entry.written) {
+                let needle = entry.written.utf8.allSatisfy({ $0 < 128 }) ? entry.written : nil
+                commandSpellings.append((needle, Self.wholeWords(entry.written, caseSensitive: true)))
+            }
+        }
+        self.commandSpellings = commandSpellings
+        let compiled = entries.flatMap(Self.compile).sorted { $0.spoken.pattern.utf16.count > $1.spoken.pattern.utf16.count }
+        self.rules = compiled
+        self.anyCaseRules = compiled.filter { $0.anyCase != nil }
+        self.commandRules = compiled.filter { rule in
+            rule.needle.map(SpokenLists.mayOverlapCommand) ?? true
+        }
     }
 
     /// `opening` is the exact-spelling rule that matched the first word, for `restoreSpelling`.
     func apply(to text: String) -> (text: String, opening: Rule?, exact: [NSRegularExpression]) {
+        guard !self.rules.isEmpty else { return (text, nil, []) }
         var text = text, opening: Rule?, exact: [NSRegularExpression] = []
-        var protected = self.rules.isEmpty ? [] : ProtectedText.literalRanges(in: text)
+        var protected: [NSRange]?
         for rule in self.rules {
-            let next = Self.replace(rule, in: text, protected: protected)
+            if let needle = rule.needle, !text.mentions(needle) { continue }
+            let currentProtected = protected ?? ProtectedText.literalRanges(in: text)
+            protected = currentProtected
+            let next = Self.replace(rule, in: text, protected: currentProtected)
             guard next != text else { continue }
             if rule.anyCase != nil, Self.firstWord(of: text, matches: rule.spoken) != nil { opening = rule }
             if !rule.written.trimmed.isEmpty { exact.append(rule.output) }
             text = next
-            protected = ProtectedText.literalRanges(in: text)
+            protected = nil
         }
         return (text, opening, exact)
     }
 
     /// Cleanup can undo capitals and dots. Rules that change the words themselves run only once, before cleanup.
     func restoreSpelling(in text: String, opening: Rule?) -> String {
-        let text = self.rules.filter { $0.anyCase != nil }.reduce(text) {
-            Self.replace($1, in: $0, protected: ProtectedText.literalRanges(in: $0))
+        guard !self.anyCaseRules.isEmpty || opening != nil else { return text }
+        let text = self.anyCaseRules.reduce(text) { current, rule in
+            if let needle = rule.needle, !current.mentions(needle) { return current }
+            return Self.replace(rule, in: current, protected: ProtectedText.literalRanges(in: current))
         }
         // Cleanup also capitalizes the first word: "am" is "Am" now, but a normal "Am I late?" must stay.
         guard let opening, let anyCase = opening.anyCase, let range = Self.firstWord(of: text, matches: anyCase),
@@ -80,7 +114,9 @@ struct VocabularyRules {
             let regex = self.wholeWords(spoken, caseSensitive: entry.caseSensitive, around: isSpace ? #"[ \t]*"# : "")
             let grows = regex.ranges(in: entry.written).contains { $0.length < entry.written.utf16.count }
             let sameWords = !spoken.lettersAndDigits.isEmpty && spoken.lettersAndDigits == entry.written.lettersAndDigits
-            return Rule(spoken: regex, written: entry.written, output: self.wholeWords(entry.written, caseSensitive: false),
+            let needle = spoken.utf8.allSatisfy({ $0 < 128 }) ? spoken : nil
+            return Rule(spoken: regex, needle: needle, caseSensitive: entry.caseSensitive, written: entry.written,
+                        output: self.wholeWords(entry.written, caseSensitive: false),
                         finished: grows ? self.wholeWords(entry.written, caseSensitive: entry.caseSensitive) : nil,
                         anyCase: entry.caseSensitive && sameWords ? self.wholeWords(entry.written, caseSensitive: false) : nil)
         }

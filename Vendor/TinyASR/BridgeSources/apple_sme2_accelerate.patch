@@ -1,0 +1,1308 @@
+diff --git a/build.rs b/build.rs
+new file mode 100644
+index 0000000..eec0174
+--- /dev/null
++++ b/build.rs
+@@ -0,0 +1,66 @@
++use std::env;
++use std::path::PathBuf;
++use std::process::Command;
++
++fn main() {
++    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
++    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
++    if target_os != "macos" || target_arch != "aarch64" {
++        return;
++    }
++
++    println!("cargo:rerun-if-changed=src/apple_accel_blas.c");
++    println!("cargo:rerun-if-changed=src/apple_accel_sme.c");
++
++    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
++    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
++    let blas_o = out_dir.join("apple_accel_blas.o");
++    let sme_o = out_dir.join("apple_accel_sme.o");
++    let lib_a = out_dir.join("libapple_accel.a");
++
++    let deploy = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "15.0".to_string());
++    let target_flag = format!("arm64-apple-macos{deploy}");
++    let remap = format!("-ffile-prefix-map={}=/build", manifest_dir.display());
++
++    let st1 = Command::new("clang")
++        .args(["-O3", "-target", &target_flag, &remap, "-c", "src/apple_accel_blas.c", "-o"])
++        .arg(&blas_o)
++        .status()
++        .expect("run clang for apple_accel_blas.c");
++    assert!(st1.success(), "clang failed on apple_accel_blas.c");
++
++    let st2 = Command::new("clang")
++        .args(["-O3", "-target", &target_flag, "-march=armv8.6-a+sme+sme2", &remap, "-c", "src/apple_accel_sme.c", "-o"])
++        .arg(&sme_o)
++        .status()
++        .expect("run clang for apple_accel_sme.c");
++    assert!(st2.success(), "clang failed on apple_accel_sme.c");
++
++    let st3 = Command::new("ar")
++        .args(["rcs"])
++        .arg(&lib_a)
++        .arg(&blas_o)
++        .arg(&sme_o)
++        .status()
++        .expect("run ar for libapple_accel.a");
++    assert!(st3.success(), "ar failed");
++
++    println!("cargo:rustc-link-search=native={}", out_dir.display());
++    println!("cargo:rustc-link-lib=static=apple_accel");
++    println!("cargo:rustc-link-lib=framework=Accelerate");
++
++    // Link clang's SME runtime helpers (__arm_tpidr2_save / __arm_tpidr2_restore) for Rust tests/examples
++    // that pass -nodefaultlibs (Swift/clang links libclang_rt.osx automatically for the c-api staticlib).
++    if env::var_os("CARGO_FEATURE_C_API").is_none() {
++        if let Ok(out) = Command::new("clang").arg("-print-resource-dir").output() {
++            if out.status.success() {
++                let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
++                let rt_dir = PathBuf::from(dir).join("lib/darwin");
++                if rt_dir.join("libclang_rt.osx.a").exists() {
++                    println!("cargo:rustc-link-search=native={}", rt_dir.display());
++                    println!("cargo:rustc-link-lib=static=clang_rt.osx");
++                }
++            }
++        }
++    }
++}
+diff --git a/src/apple_accel_blas.c b/src/apple_accel_blas.c
+new file mode 100644
+index 0000000..983dce8
+--- /dev/null
++++ b/src/apple_accel_blas.c
+@@ -0,0 +1,56 @@
++#define ACCELERATE_NEW_LAPACK
++#include <Accelerate/Accelerate.h>
++#include <stdint.h>
++#include <stddef.h>
++#include <sys/sysctl.h>
++
++// Compiled with baseline arm64-apple-macos (NO SME flag) so M1/M2/M3 Macs can safely call it.
++
++int tinyasr_apple_has_sme(void) {
++    static int cached = -1;
++    if (cached >= 0) return cached;
++    uint32_t sme2 = 0, sme = 0;
++    size_t sz = sizeof(uint32_t);
++    int r1 = sysctlbyname("hw.optional.arm.FEAT_SME", &sme, &sz, NULL, 0);
++    sz = sizeof(uint32_t);
++    int r2 = sysctlbyname("hw.optional.arm.FEAT_SME2", &sme2, &sz, NULL, 0);
++    cached = (r1 == 0 && sme != 0 && r2 == 0 && sme2 != 0) ? 1 : 0;
++    return cached;
++}
++
++// C (m x n, ldc=n) = A (m x k, lda) * B^T (n x k, ldb) [+ bias]
++void tinyasr_apple_sgemm_nt(
++    const float *a, size_t m, size_t k, size_t lda,
++    const float *b, size_t n, size_t ldb,
++    const float *bias,
++    float *c, size_t ldc
++) {
++    if (m == 0 || n == 0 || k == 0) return;
++    cblas_sgemm(
++        CblasRowMajor, CblasNoTrans, CblasTrans,
++        (int)m, (int)n, (int)k,
++        1.0f, a, (int)lda, b, (int)ldb,
++        0.0f, c, (int)ldc
++    );
++    if (bias != NULL) {
++        for (size_t i = 0; i < m; i++) {
++            float *row = c + i * ldc;
++            vDSP_vadd(row, 1, bias, 1, row, 1, n);
++        }
++    }
++}
++
++// C (m x n, ldc) = A (m x k, lda) * B (k x n, ldb)
++void tinyasr_apple_sgemm_nn(
++    const float *a, size_t m, size_t k, size_t lda,
++    const float *b, size_t n, size_t ldb,
++    float *c, size_t ldc
++) {
++    if (m == 0 || n == 0 || k == 0) return;
++    cblas_sgemm(
++        CblasRowMajor, CblasNoTrans, CblasNoTrans,
++        (int)m, (int)n, (int)k,
++        1.0f, a, (int)lda, b, (int)ldb,
++        0.0f, c, (int)ldc
++    );
++}
+diff --git a/src/apple_accel_sme.c b/src/apple_accel_sme.c
+new file mode 100644
+index 0000000..1318e0c
+--- /dev/null
++++ b/src/apple_accel_sme.c
+@@ -0,0 +1,480 @@
++#include <arm_sme.h>
++#include <arm_neon.h>
++#include <math.h>
++#include <stdint.h>
++#include <stddef.h>
++#include <stdlib.h>
++#include <string.h>
++
++// Compiled with -march=armv8.6-a+sme+sme2. ONLY called when tinyasr_apple_has_sme() == 1.
++// Uses Apple Silicon 512-bit SVL (svcntw() == 16, svcntb() == 64).
++
++// --------------------------------------------------------------------------- Activation packing (NEON)
++
++// Pack A (rows x K f32) -> qa ([ceil(rows/16)][K/4][16][4] int8) + sa ([ceil(rows/16)][16] f32), group == K.
++static void pack_a_i8_perrow(const float *a, size_t rows, size_t k, int8_t *qa, float *sa) {
++    size_t mp = (rows + 15) / 16;
++    for (size_t mb = 0; mb < mp; mb++) {
++        size_t r0 = mb * 16;
++        size_t nr = rows - r0 < 16 ? rows - r0 : 16;
++        int8_t *dst = qa + mb * k * 16;
++        float *sblk = sa + mb * 16;
++        if (nr < 16) {
++            memset(dst, 0, k * 16);
++            memset(sblk + nr, 0, (16 - nr) * sizeof(float));
++        }
++        for (size_t r = 0; r < nr; r++) {
++            const float *src = a + (r0 + r) * k;
++            float32x4_t vmax0 = vdupq_n_f32(0.0f);
++            float32x4_t vmax1 = vdupq_n_f32(0.0f);
++            size_t kk = 0;
++            for (; kk + 8 <= k; kk += 8) {
++                vmax0 = vmaxq_f32(vmax0, vabsq_f32(vld1q_f32(src + kk)));
++                vmax1 = vmaxq_f32(vmax1, vabsq_f32(vld1q_f32(src + kk + 4)));
++            }
++            float mx = vmaxvq_f32(vmaxq_f32(vmax0, vmax1));
++            for (; kk < k; kk++) {
++                float v = fabsf(src[kk]);
++                if (v > mx) mx = v;
++            }
++            float inv = mx > 0.0f ? 127.0f / mx : 0.0f;
++            sblk[r] = mx / 127.0f;
++            float32x4_t vinv = vdupq_n_f32(inv);
++            for (kk = 0; kk + 16 <= k; kk += 16) {
++                int32x4_t i0 = vcvtaq_s32_f32(vmulq_f32(vld1q_f32(src + kk + 0), vinv));
++                int32x4_t i1 = vcvtaq_s32_f32(vmulq_f32(vld1q_f32(src + kk + 4), vinv));
++                int32x4_t i2 = vcvtaq_s32_f32(vmulq_f32(vld1q_f32(src + kk + 8), vinv));
++                int32x4_t i3 = vcvtaq_s32_f32(vmulq_f32(vld1q_f32(src + kk + 12), vinv));
++                int16x8_t h0 = vcombine_s16(vqmovn_s32(i0), vqmovn_s32(i1));
++                int16x8_t h1 = vcombine_s16(vqmovn_s32(i2), vqmovn_s32(i3));
++                uint32x4_t u = vreinterpretq_u32_s8(vcombine_s8(vqmovn_s16(h0), vqmovn_s16(h1)));
++                uint32_t p0 = vgetq_lane_u32(u, 0);
++                uint32_t p1 = vgetq_lane_u32(u, 1);
++                uint32_t p2 = vgetq_lane_u32(u, 2);
++                uint32_t p3 = vgetq_lane_u32(u, 3);
++                memcpy(dst + (kk + 0) * 16 + r * 4, &p0, 4);
++                memcpy(dst + (kk + 4) * 16 + r * 4, &p1, 4);
++                memcpy(dst + (kk + 8) * 16 + r * 4, &p2, 4);
++                memcpy(dst + (kk + 12) * 16 + r * 4, &p3, 4);
++            }
++            for (; kk < k; kk += 4) {
++                int32x4_t i0 = vcvtaq_s32_f32(vmulq_f32(vld1q_f32(src + kk), vinv));
++                int16x4_t h0 = vqmovn_s32(i0);
++                int8x8_t q8 = vqmovn_s16(vcombine_s16(h0, h0));
++                uint32_t p0 = vget_lane_u32(vreinterpret_u32_s8(q8), 0);
++                memcpy(dst + kk * 16 + r * 4, &p0, 4);
++            }
++        }
++    }
++}
++
++// Pack A (rows x K f32) at 16-bit precision (exact TinyASR quant16: row r -> 2r (hi), 2r+1 (lo)).
++static void pack_a_i8_wide_perrow(const float *a, size_t rows, size_t k, int8_t *qa, float *sa) {
++    const float W16 = 32512.0f;
++    size_t rows2 = rows * 2;
++    size_t mp = (rows2 + 15) / 16;
++    for (size_t mb = 0; mb < mp; mb++) {
++        size_t r0 = mb * 16;
++        size_t nr = rows2 - r0 < 16 ? rows2 - r0 : 16;
++        int8_t *dst = qa + mb * k * 16;
++        float *sblk = sa + mb * 16;
++        if (nr < 16) {
++            memset(dst, 0, k * 16);
++            memset(sblk + nr, 0, (16 - nr) * sizeof(float));
++        }
++        for (size_t r = 0; r < nr; r += 2) {
++            const float *src = a + ((r0 + r) / 2) * k;
++            float32x4_t vmax0 = vdupq_n_f32(0.0f);
++            float32x4_t vmax1 = vdupq_n_f32(0.0f);
++            size_t kk = 0;
++            for (; kk + 8 <= k; kk += 8) {
++                vmax0 = vmaxq_f32(vmax0, vabsq_f32(vld1q_f32(src + kk)));
++                vmax1 = vmaxq_f32(vmax1, vabsq_f32(vld1q_f32(src + kk + 4)));
++            }
++            float mx = vmaxvq_f32(vmaxq_f32(vmax0, vmax1));
++            float inv = mx > 0.0f ? W16 / mx : 0.0f;
++            sblk[r] = 255.0f * mx / W16;
++            sblk[r + 1] = mx / W16;
++            float32x4_t vinv = vdupq_n_f32(inv);
++            float32x4_t vb = vdupq_n_f32(255.0f);
++            float32x4_t vib = vdupq_n_f32(1.0f / 255.0f);
++            int32x4_t vpos = vdupq_n_s32(127);
++            int32x4_t vneg = vdupq_n_s32(-127);
++            for (kk = 0; kk < k; kk += 4) {
++                float32x4_t v = vmulq_f32(vld1q_f32(src + kk), vinv);
++                int32x4_t hv = vmaxq_s32(vminq_s32(vcvtaq_s32_f32(vmulq_f32(v, vib)), vpos), vneg);
++                int32x4_t lv = vmaxq_s32(vminq_s32(vcvtaq_s32_f32(vfmsq_f32(v, vcvtq_f32_s32(hv), vb)), vpos), vneg);
++                int16x4_t h16 = vqmovn_s32(hv);
++                int16x4_t l16 = vqmovn_s32(lv);
++                int8x8_t hl8 = vqmovn_s16(vcombine_s16(h16, l16));
++                uint32x2_t u = vreinterpret_u32_s8(hl8);
++                uint32_t ph = vget_lane_u32(u, 0);
++                uint32_t pl = vget_lane_u32(u, 1);
++                memcpy(dst + kk * 16 + r * 4, &ph, 4);
++                memcpy(dst + kk * 16 + (r + 1) * 4, &pl, 4);
++            }
++        }
++    }
++}
++
++// --------------------------------------------------------------------------- SME2 Q8 (group==K) smopa (+ fused wide)
++
++__arm_locally_streaming __arm_new("za")
++static void sme_q8_smopa_1x4(
++    const int8_t *qa, const float *sa, size_t rows, int wide,
++    const int8_t *w, const float *sw, const float *bias,
++    float *out, size_t n, size_t k, size_t nb0, size_t nb1, size_t c0, size_t stride
++) {
++    svbool_t pg8 = svptrue_b8();
++    svbool_t pg32 = svptrue_b32();
++    size_t w_pb = k * 16;
++
++    for (size_t nb = nb0; nb < nb1; nb += 4) {
++        size_t rem = nb1 - nb;
++        size_t j0 = nb * 16;
++        const int8_t *p0 = w + nb * w_pb;
++        const int8_t *p1 = rem > 1 ? p0 + w_pb : p0;
++        const int8_t *p2 = rem > 2 ? p1 + w_pb : p0;
++        const int8_t *p3 = rem > 3 ? p2 + w_pb : p0;
++
++        svzero_za();
++        for (size_t kk = 0; kk < k; kk += 4) {
++            svint8_t va = svld1_s8(pg8, qa + kk * 16);
++            svmopa_za32_s8_m(0, pg8, pg8, va, svld1_s8(pg8, p0 + kk * 16));
++            if (rem > 1) svmopa_za32_s8_m(1, pg8, pg8, va, svld1_s8(pg8, p1 + kk * 16));
++            if (rem > 2) svmopa_za32_s8_m(2, pg8, pg8, va, svld1_s8(pg8, p2 + kk * 16));
++            if (rem > 3) svmopa_za32_s8_m(3, pg8, pg8, va, svld1_s8(pg8, p3 + kk * 16));
++        }
++
++        svbool_t m0 = svwhilelt_b32((uint64_t)j0, (uint64_t)n);
++        svbool_t m1 = rem > 1 ? svwhilelt_b32((uint64_t)(j0 + 16), (uint64_t)n) : svpfalse();
++        svbool_t m2 = rem > 2 ? svwhilelt_b32((uint64_t)(j0 + 32), (uint64_t)n) : svpfalse();
++        svbool_t m3 = rem > 3 ? svwhilelt_b32((uint64_t)(j0 + 48), (uint64_t)n) : svpfalse();
++        svfloat32_t s0 = svld1_f32(m0, sw + j0);
++        svfloat32_t s1 = rem > 1 ? svld1_f32(m1, sw + j0 + 16) : s0;
++        svfloat32_t s2 = rem > 2 ? svld1_f32(m2, sw + j0 + 32) : s0;
++        svfloat32_t s3 = rem > 3 ? svld1_f32(m3, sw + j0 + 48) : s0;
++        svfloat32_t b0 = bias ? svld1_f32(m0, bias + j0) : svdup_f32(0.0f);
++        svfloat32_t b1 = (bias && rem > 1) ? svld1_f32(m1, bias + j0 + 16) : svdup_f32(0.0f);
++        svfloat32_t b2 = (bias && rem > 2) ? svld1_f32(m2, bias + j0 + 32) : svdup_f32(0.0f);
++        svfloat32_t b3 = (bias && rem > 3) ? svld1_f32(m3, bias + j0 + 48) : svdup_f32(0.0f);
++        size_t ocol = j0 - c0;
++
++        if (wide) {
++            for (size_t r = 0; r < rows; r += 2) {
++                float *orow = out + (r / 2) * stride + ocol;
++                svfloat32_t rh = svdup_f32(sa[r]);
++                svfloat32_t rl = svdup_f32(sa[r + 1]);
++                svfloat32_t h0 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 0, (uint32_t)r));
++                svfloat32_t l0 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 0, (uint32_t)(r + 1)));
++                svst1_f32(m0, orow, svmla_f32_x(pg32, svmla_f32_x(pg32, b0, h0, svmul_f32_x(pg32, s0, rh)), l0, svmul_f32_x(pg32, s0, rl)));
++                if (rem > 1) {
++                    svfloat32_t h1 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 1, (uint32_t)r));
++                    svfloat32_t l1 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 1, (uint32_t)(r + 1)));
++                    svst1_f32(m1, orow + 16, svmla_f32_x(pg32, svmla_f32_x(pg32, b1, h1, svmul_f32_x(pg32, s1, rh)), l1, svmul_f32_x(pg32, s1, rl)));
++                }
++                if (rem > 2) {
++                    svfloat32_t h2 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 2, (uint32_t)r));
++                    svfloat32_t l2 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 2, (uint32_t)(r + 1)));
++                    svst1_f32(m2, orow + 32, svmla_f32_x(pg32, svmla_f32_x(pg32, b2, h2, svmul_f32_x(pg32, s2, rh)), l2, svmul_f32_x(pg32, s2, rl)));
++                }
++                if (rem > 3) {
++                    svfloat32_t h3 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 3, (uint32_t)r));
++                    svfloat32_t l3 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 3, (uint32_t)(r + 1)));
++                    svst1_f32(m3, orow + 48, svmla_f32_x(pg32, svmla_f32_x(pg32, b3, h3, svmul_f32_x(pg32, s3, rh)), l3, svmul_f32_x(pg32, s3, rl)));
++                }
++            }
++        } else {
++            for (size_t r = 0; r < rows; r++) {
++                float *orow = out + r * stride + ocol;
++                svfloat32_t ra = svdup_f32(sa[r]);
++                svfloat32_t f0 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 0, (uint32_t)r));
++                svst1_f32(m0, orow, svmla_f32_x(pg32, b0, f0, svmul_f32_x(pg32, s0, ra)));
++                if (rem > 1) {
++                    svfloat32_t f1 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 1, (uint32_t)r));
++                    svst1_f32(m1, orow + 16, svmla_f32_x(pg32, b1, f1, svmul_f32_x(pg32, s1, ra)));
++                }
++                if (rem > 2) {
++                    svfloat32_t f2 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 2, (uint32_t)r));
++                    svst1_f32(m2, orow + 32, svmla_f32_x(pg32, b2, f2, svmul_f32_x(pg32, s2, ra)));
++                }
++                if (rem > 3) {
++                    svfloat32_t f3 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 3, (uint32_t)r));
++                    svst1_f32(m3, orow + 48, svmla_f32_x(pg32, b3, f3, svmul_f32_x(pg32, s3, ra)));
++                }
++            }
++        }
++    }
++}
++
++__arm_locally_streaming __arm_new("za")
++static void sme_q8_smopa_2x2(
++    const int8_t *qa, const float *sa, size_t m_eff, int wide,
++    const int8_t *w, const float *sw, const float *bias,
++    float *out, size_t n, size_t k, size_t nb0, size_t nb1, size_t c0, size_t stride
++) {
++    svbool_t pg8 = svptrue_b8();
++    svbool_t pg32 = svptrue_b32();
++    size_t mp = (m_eff + 15) / 16;
++    size_t w_pb = k * 16;
++
++    for (size_t mb = 0; mb < mp; mb += 2) {
++        size_t r0 = mb * 16;
++        size_t has_m2 = (mb + 1 < mp);
++        size_t rows0 = m_eff - r0 < 16 ? m_eff - r0 : 16;
++        size_t rows1 = has_m2 ? (m_eff - (r0 + 16) < 16 ? m_eff - (r0 + 16) : 16) : 0;
++        const int8_t *pa0 = qa + mb * k * 16;
++        const int8_t *pa1 = has_m2 ? (pa0 + k * 16) : pa0;
++        const float *psa0 = sa + mb * 16;
++        const float *psa1 = has_m2 ? (psa0 + 16) : psa0;
++
++        if (!has_m2) {
++            size_t out_r0 = wide ? (r0 / 2) : r0;
++            sme_q8_smopa_1x4(pa0, psa0, rows0, wide, w, sw, bias, out + out_r0 * stride, n, k, nb0, nb1, c0, stride);
++            continue;
++        }
++
++        for (size_t nb = nb0; nb < nb1; nb += 2) {
++            size_t j0 = nb * 16;
++            size_t has_n2 = (nb + 1 < nb1);
++            const int8_t *pw0 = w + nb * w_pb;
++            const int8_t *pw1 = has_n2 ? pw0 + w_pb : pw0;
++
++            svzero_za();
++            for (size_t kk = 0; kk < k; kk += 4) {
++                svint8_t va0 = svld1_s8(pg8, pa0 + kk * 16);
++                svint8_t va1 = svld1_s8(pg8, pa1 + kk * 16);
++                svint8_t vb0 = svld1_s8(pg8, pw0 + kk * 16);
++                svmopa_za32_s8_m(0, pg8, pg8, va0, vb0);
++                svmopa_za32_s8_m(2, pg8, pg8, va1, vb0);
++                if (has_n2) {
++                    svint8_t vb1 = svld1_s8(pg8, pw1 + kk * 16);
++                    svmopa_za32_s8_m(1, pg8, pg8, va0, vb1);
++                    svmopa_za32_s8_m(3, pg8, pg8, va1, vb1);
++                }
++            }
++
++            svbool_t m0 = svwhilelt_b32((uint64_t)j0, (uint64_t)n);
++            svbool_t m1 = has_n2 ? svwhilelt_b32((uint64_t)(j0 + 16), (uint64_t)n) : svpfalse();
++            svfloat32_t s0 = svld1_f32(m0, sw + j0);
++            svfloat32_t s1 = has_n2 ? svld1_f32(m1, sw + j0 + 16) : s0;
++            svfloat32_t b0 = bias ? svld1_f32(m0, bias + j0) : svdup_f32(0.0f);
++            svfloat32_t b1 = (bias && has_n2) ? svld1_f32(m1, bias + j0 + 16) : svdup_f32(0.0f);
++            size_t ocol = j0 - c0;
++
++            if (wide) {
++                for (size_t r = 0; r < rows0; r += 2) {
++                    float *orow = out + ((r0 + r) / 2) * stride + ocol;
++                    svfloat32_t rh = svdup_f32(psa0[r]), rl = svdup_f32(psa0[r + 1]);
++                    svfloat32_t h0 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 0, (uint32_t)r));
++                    svfloat32_t l0 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 0, (uint32_t)(r + 1)));
++                    svst1_f32(m0, orow, svmla_f32_x(pg32, svmla_f32_x(pg32, b0, h0, svmul_f32_x(pg32, s0, rh)), l0, svmul_f32_x(pg32, s0, rl)));
++                    if (has_n2) {
++                        svfloat32_t h1 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 1, (uint32_t)r));
++                        svfloat32_t l1 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 1, (uint32_t)(r + 1)));
++                        svst1_f32(m1, orow + 16, svmla_f32_x(pg32, svmla_f32_x(pg32, b1, h1, svmul_f32_x(pg32, s1, rh)), l1, svmul_f32_x(pg32, s1, rl)));
++                    }
++                }
++                for (size_t r = 0; r < rows1; r += 2) {
++                    float *orow = out + ((r0 + 16 + r) / 2) * stride + ocol;
++                    svfloat32_t rh = svdup_f32(psa1[r]), rl = svdup_f32(psa1[r + 1]);
++                    svfloat32_t h2 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 2, (uint32_t)r));
++                    svfloat32_t l2 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 2, (uint32_t)(r + 1)));
++                    svst1_f32(m0, orow, svmla_f32_x(pg32, svmla_f32_x(pg32, b0, h2, svmul_f32_x(pg32, s0, rh)), l2, svmul_f32_x(pg32, s0, rl)));
++                    if (has_n2) {
++                        svfloat32_t h3 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 3, (uint32_t)r));
++                        svfloat32_t l3 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 3, (uint32_t)(r + 1)));
++                        svst1_f32(m1, orow + 16, svmla_f32_x(pg32, svmla_f32_x(pg32, b1, h3, svmul_f32_x(pg32, s1, rh)), l3, svmul_f32_x(pg32, s1, rl)));
++                    }
++                }
++            } else {
++                for (size_t r = 0; r < rows0; r++) {
++                    float *orow = out + (r0 + r) * stride + ocol;
++                    svfloat32_t ra = svdup_f32(psa0[r]);
++                    svfloat32_t f0 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 0, (uint32_t)r));
++                    svst1_f32(m0, orow, svmla_f32_x(pg32, b0, f0, svmul_f32_x(pg32, s0, ra)));
++                    if (has_n2) {
++                        svfloat32_t f1 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 1, (uint32_t)r));
++                        svst1_f32(m1, orow + 16, svmla_f32_x(pg32, b1, f1, svmul_f32_x(pg32, s1, ra)));
++                    }
++                }
++                for (size_t r = 0; r < rows1; r++) {
++                    float *orow = out + (r0 + 16 + r) * stride + ocol;
++                    svfloat32_t ra = svdup_f32(psa1[r]);
++                    svfloat32_t f2 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 2, (uint32_t)r));
++                    svst1_f32(m0, orow, svmla_f32_x(pg32, b0, f2, svmul_f32_x(pg32, s0, ra)));
++                    if (has_n2) {
++                        svfloat32_t f3 = svcvt_f32_s32_x(pg32, svread_hor_za32_s32_m(svundef_s32(), pg32, 3, (uint32_t)r));
++                        svst1_f32(m1, orow + 16, svmla_f32_x(pg32, b1, f3, svmul_f32_x(pg32, s1, ra)));
++                    }
++                }
++            }
++        }
++    }
++}
++
++void tinyasr_sme_q8_gemm(
++    const float *a, size_t m, int wide,
++    const int8_t *w, const float *sw, const float *bias,
++    float *out, size_t n, size_t k,
++    size_t nb0, size_t nb1, size_t c0, size_t stride
++) {
++    if (m == 0 || nb0 >= nb1) return;
++    size_t m_eff = wide ? (m * 2) : m;
++    size_t mp = (m_eff + 15) / 16;
++    size_t qa_bytes = mp * k * 16;
++    size_t sa_elems = mp * 16;
++    int8_t stack_q[32768];
++    float stack_s[512];
++    int8_t *qa = qa_bytes <= sizeof(stack_q) ? stack_q : (int8_t *)malloc(qa_bytes);
++    float *sa = sa_elems <= 512 ? stack_s : (float *)malloc(sa_elems * sizeof(float));
++    if (wide) {
++        pack_a_i8_wide_perrow(a, m, k, qa, sa);
++    } else {
++        pack_a_i8_perrow(a, m, k, qa, sa);
++    }
++    if (m_eff <= 16) {
++        sme_q8_smopa_1x4(qa, sa, m_eff, wide, w, sw, bias, out, n, k, nb0, nb1, c0, stride);
++    } else {
++        sme_q8_smopa_2x2(qa, sa, m_eff, wide, w, sw, bias, out, n, k, nb0, nb1, c0, stride);
++    }
++    if (qa != stack_q) free(qa);
++    if (sa != stack_s) free(sa);
++}
++
++// --------------------------------------------------------------------------- SME2 F32 fmopa (for Packed)
++
++static void pack_a_f32_16(const float *a, size_t rows, size_t k, float *ap) {
++    size_t mp = (rows + 15) / 16;
++    for (size_t mb = 0; mb < mp; mb++) {
++        size_t r0 = mb * 16;
++        size_t nr = rows - r0 < 16 ? rows - r0 : 16;
++        float *dst = ap + mb * k * 16;
++        if (nr < 16) memset(dst, 0, k * 16 * sizeof(float));
++        for (size_t r = 0; r < nr; r++) {
++            const float *src = a + (r0 + r) * k;
++            for (size_t kk = 0; kk < k; kk++) {
++                dst[kk * 16 + r] = src[kk];
++            }
++        }
++    }
++}
++
++__arm_locally_streaming __arm_new("za")
++static void sme_f32_fmopa_1x4(
++    const float *ap, size_t rows,
++    const float *w, const float *bias,
++    float *out, size_t n, size_t k, size_t nb0, size_t nb1, size_t c0, size_t stride
++) {
++    svbool_t pg32 = svptrue_b32();
++    size_t w_pf = k * 16;
++    for (size_t nb = nb0; nb < nb1; nb += 4) {
++        size_t rem = nb1 - nb;
++        size_t j0 = nb * 16;
++        const float *p0 = w + nb * w_pf;
++        const float *p1 = rem > 1 ? p0 + w_pf : p0;
++        const float *p2 = rem > 2 ? p1 + w_pf : p0;
++        const float *p3 = rem > 3 ? p2 + w_pf : p0;
++        svzero_za();
++        for (size_t kk = 0; kk < k; kk++) {
++            svfloat32_t va = svld1_f32(pg32, ap + kk * 16);
++            svmopa_za32_f32_m(0, pg32, pg32, va, svld1_f32(pg32, p0 + kk * 16));
++            if (rem > 1) svmopa_za32_f32_m(1, pg32, pg32, va, svld1_f32(pg32, p1 + kk * 16));
++            if (rem > 2) svmopa_za32_f32_m(2, pg32, pg32, va, svld1_f32(pg32, p2 + kk * 16));
++            if (rem > 3) svmopa_za32_f32_m(3, pg32, pg32, va, svld1_f32(pg32, p3 + kk * 16));
++        }
++        svbool_t m0 = svwhilelt_b32((uint64_t)j0, (uint64_t)n);
++        svbool_t m1 = rem > 1 ? svwhilelt_b32((uint64_t)(j0 + 16), (uint64_t)n) : svpfalse();
++        svbool_t m2 = rem > 2 ? svwhilelt_b32((uint64_t)(j0 + 32), (uint64_t)n) : svpfalse();
++        svbool_t m3 = rem > 3 ? svwhilelt_b32((uint64_t)(j0 + 48), (uint64_t)n) : svpfalse();
++        svfloat32_t vb0 = bias ? svld1_f32(m0, bias + j0) : svdup_f32(0.0f);
++        svfloat32_t vb1 = (bias && rem > 1) ? svld1_f32(m1, bias + j0 + 16) : svdup_f32(0.0f);
++        svfloat32_t vb2 = (bias && rem > 2) ? svld1_f32(m2, bias + j0 + 32) : svdup_f32(0.0f);
++        svfloat32_t vb3 = (bias && rem > 3) ? svld1_f32(m3, bias + j0 + 48) : svdup_f32(0.0f);
++        size_t ocol = j0 - c0;
++        for (size_t r = 0; r < rows; r++) {
++            float *orow = out + r * stride + ocol;
++            svst1_f32(m0, orow, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 0, (uint32_t)r), vb0));
++            if (rem > 1) svst1_f32(m1, orow + 16, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 1, (uint32_t)r), vb1));
++            if (rem > 2) svst1_f32(m2, orow + 32, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 2, (uint32_t)r), vb2));
++            if (rem > 3) svst1_f32(m3, orow + 48, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 3, (uint32_t)r), vb3));
++        }
++    }
++}
++
++__arm_locally_streaming __arm_new("za")
++static void sme_f32_fmopa_2x2(
++    const float *ap, size_t m,
++    const float *w, const float *bias,
++    float *out, size_t n, size_t k, size_t nb0, size_t nb1, size_t c0, size_t stride
++) {
++    svbool_t pg32 = svptrue_b32();
++    size_t mp = (m + 15) / 16;
++    size_t w_pf = k * 16;
++    for (size_t mb = 0; mb < mp; mb += 2) {
++        size_t r0 = mb * 16;
++        size_t has_m2 = (mb + 1 < mp);
++        size_t rows0 = m - r0 < 16 ? m - r0 : 16;
++        size_t rows1 = has_m2 ? (m - (r0 + 16) < 16 ? m - (r0 + 16) : 16) : 0;
++        const float *pa0 = ap + mb * k * 16;
++        const float *pa1 = has_m2 ? (pa0 + k * 16) : pa0;
++        if (!has_m2) {
++            sme_f32_fmopa_1x4(pa0, rows0, w, bias, out + r0 * stride, n, k, nb0, nb1, c0, stride);
++            continue;
++        }
++        for (size_t nb = nb0; nb < nb1; nb += 2) {
++            size_t j0 = nb * 16;
++            size_t has_n2 = (nb + 1 < nb1);
++            const float *p0 = w + nb * w_pf;
++            const float *p1 = has_n2 ? p0 + w_pf : p0;
++            svzero_za();
++            for (size_t kk = 0; kk < k; kk++) {
++                svfloat32_t va0 = svld1_f32(pg32, pa0 + kk * 16);
++                svfloat32_t va1 = svld1_f32(pg32, pa1 + kk * 16);
++                svfloat32_t vb0 = svld1_f32(pg32, p0 + kk * 16);
++                svmopa_za32_f32_m(0, pg32, pg32, va0, vb0);
++                svmopa_za32_f32_m(2, pg32, pg32, va1, vb0);
++                if (has_n2) {
++                    svfloat32_t vb1 = svld1_f32(pg32, p1 + kk * 16);
++                    svmopa_za32_f32_m(1, pg32, pg32, va0, vb1);
++                    svmopa_za32_f32_m(3, pg32, pg32, va1, vb1);
++                }
++            }
++            svbool_t m0 = svwhilelt_b32((uint64_t)j0, (uint64_t)n);
++            svbool_t m1 = has_n2 ? svwhilelt_b32((uint64_t)(j0 + 16), (uint64_t)n) : svpfalse();
++            svfloat32_t vb0 = bias ? svld1_f32(m0, bias + j0) : svdup_f32(0.0f);
++            svfloat32_t vb1 = (bias && has_n2) ? svld1_f32(m1, bias + j0 + 16) : svdup_f32(0.0f);
++            size_t ocol = j0 - c0;
++            for (size_t r = 0; r < rows0; r++) {
++                float *orow = out + (r0 + r) * stride + ocol;
++                svst1_f32(m0, orow, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 0, (uint32_t)r), vb0));
++                if (has_n2) svst1_f32(m1, orow + 16, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 1, (uint32_t)r), vb1));
++            }
++            for (size_t r = 0; r < rows1; r++) {
++                float *orow = out + (r0 + 16 + r) * stride + ocol;
++                svst1_f32(m0, orow, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 2, (uint32_t)r), vb0));
++                if (has_n2) svst1_f32(m1, orow + 16, svadd_f32_x(pg32, svread_hor_za32_f32_m(svundef_f32(), pg32, 3, (uint32_t)r), vb1));
++            }
++        }
++    }
++}
++
++void tinyasr_sme_f32_gemm(
++    const float *a, size_t m,
++    const float *w_packed16, const float *bias,
++    float *out, size_t n, size_t k,
++    size_t nb0, size_t nb1, size_t c0, size_t stride
++) {
++    if (m == 0 || nb0 >= nb1) return;
++    size_t mp = (m + 15) / 16;
++    size_t ap_elems = mp * k * 16;
++    float stack_buf[8192];
++    float *ap = ap_elems <= 8192 ? stack_buf : (float *)malloc(ap_elems * sizeof(float));
++    pack_a_f32_16(a, m, k, ap);
++    if (m <= 16) {
++        sme_f32_fmopa_1x4(ap, m, w_packed16, bias, out, n, k, nb0, nb1, c0, stride);
++    } else {
++        sme_f32_fmopa_2x2(ap, m, w_packed16, bias, out, n, k, nb0, nb1, c0, stride);
++    }
++    if (ap != stack_buf) free(ap);
++}
+diff --git a/src/kernels.rs b/src/kernels.rs
+index 3d3684f..cd4f744 100644
+--- a/src/kernels.rs
++++ b/src/kernels.rs
+@@ -101,6 +101,32 @@ pub fn gemm_into(a: &[f32], m: usize, b: &Packed, bias: Option<&[f32]>, out: &mu
+     gemm_rows(&a[..m * b.k], b, bias, out);
+ }
+ 
++/// `gemm` using Apple SME2 `fmopa` on macOS aarch64 when available and profitable (deterministic for all thread counts).
++pub fn gemm_fast(a: &[f32], m: usize, b: &Packed, bias: Option<&[f32]>) -> Vec<f32> {
++    let (n, k) = (b.n, b.k);
++    assert!(a.len() >= m * k);
++    let mut out = crate::pool::any(m * n);
++    gemm_fast_into(&a[..m * k], m, b, bias, &mut out);
++    out
++}
++
++pub fn gemm_fast_into(a: &[f32], m: usize, b: &Packed, bias: Option<&[f32]>, out: &mut [f32]) {
++    let (n, k) = (b.n, b.k);
++    assert!(a.len() >= m * k && out.len() == m * n);
++    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++    if apple_accel::use_sme() && m >= 1 && m * n * k >= 16384 {
++        let np = n.div_ceil(16);
++        let mb = crate::par::block_rows(m, 64);
++        crate::par::chunks_mut(out, mb * n, m * n * k, |blk, o| {
++            let r0 = blk * mb;
++            let rows = o.len() / n;
++            apple_accel::sme_f32(&a[r0 * k..(r0 + rows) * k], rows, &b.data, bias, o, n, k, 0, np, 0, n);
++        });
++        return;
++    }
++    blocked(&a[..m * k], b, bias, out);
++}
++
+ fn gemm_rows(a: &[f32], b: &Packed, bias: Option<&[f32]>, out: &mut [f32]) {
+     blocked(a, b, bias, out);
+ }
+@@ -770,6 +796,89 @@ fn logistic_neon(x: &mut [f32], mul_x: bool) {
+     }
+ }
+ 
++/// `tanh` in place, vectorized 16-wide on aarch64 NEON: 2 / (1 + exp(-2v)) - 1.
++pub fn tanh_inplace(x: &mut [f32]) {
++    #[cfg(target_arch = "aarch64")]
++    {
++        tanh_neon(x);
++        return;
++    }
++    #[cfg(not(target_arch = "aarch64"))]
++    for v in x.iter_mut() {
++        *v = tanh(*v);
++    }
++}
++
++#[cfg(target_arch = "aarch64")]
++#[inline(never)]
++#[allow(unsafe_code, clippy::approx_constant)]
++fn tanh_neon(x: &mut [f32]) {
++    use core::arch::aarch64::*;
++    // SAFETY: NEON is mandatory on aarch64; every access is within x's bounds.
++    unsafe {
++        let f = |v: f32| vdupq_n_f32(v);
++        let v_n2log2e = f(-2.0 * core::f32::consts::LOG2_E);
++        let v_126 = f(126.0);
++        let v_n126 = f(-126.0);
++        let v_127 = vdupq_n_s32(127);
++        let v_one = f(1.0);
++        let v_two = f(2.0);
++
++        let n = x.len();
++        let n16 = n / 16 * 16;
++        let mut p = x.as_mut_ptr();
++        let end16 = p.add(n16);
++        while p < end16 {
++            let v0 = vld1q_f32(p);
++            let v1 = vld1q_f32(p.add(4));
++            let v2 = vld1q_f32(p.add(8));
++            let v3 = vld1q_f32(p.add(12));
++
++            let t0 = vmaxq_f32(vminq_f32(vmulq_f32(v0, v_n2log2e), v_126), v_n126);
++            let t1 = vmaxq_f32(vminq_f32(vmulq_f32(v1, v_n2log2e), v_126), v_n126);
++            let t2 = vmaxq_f32(vminq_f32(vmulq_f32(v2, v_n2log2e), v_126), v_n126);
++            let t3 = vmaxq_f32(vminq_f32(vmulq_f32(v3, v_n2log2e), v_126), v_n126);
++
++            let i0 = vrndmq_f32(t0);
++            let i1 = vrndmq_f32(t1);
++            let i2 = vrndmq_f32(t2);
++            let i3 = vrndmq_f32(t3);
++
++            let fr0 = vsubq_f32(t0, i0);
++            let fr1 = vsubq_f32(t1, i1);
++            let fr2 = vsubq_f32(t2, i2);
++            let fr3 = vsubq_f32(t3, i3);
++
++            let mut p0 = f(0.001_333_355);
++            let mut p1 = p0;
++            let mut p2 = p0;
++            let mut p3 = p0;
++            for k in [0.009_618_129, 0.055_504_11, 0.240_226_5, 0.693_147_2, 1.0] {
++                let ck = f(k);
++                p0 = vfmaq_f32(ck, p0, fr0);
++                p1 = vfmaq_f32(ck, p1, fr1);
++                p2 = vfmaq_f32(ck, p2, fr2);
++                p3 = vfmaq_f32(ck, p3, fr3);
++            }
++
++            let e0 = vmulq_f32(vreinterpretq_f32_s32(vshlq_n_s32::<23>(vaddq_s32(vcvtq_s32_f32(i0), v_127))), p0);
++            let e1 = vmulq_f32(vreinterpretq_f32_s32(vshlq_n_s32::<23>(vaddq_s32(vcvtq_s32_f32(i1), v_127))), p1);
++            let e2 = vmulq_f32(vreinterpretq_f32_s32(vshlq_n_s32::<23>(vaddq_s32(vcvtq_s32_f32(i2), v_127))), p2);
++            let e3 = vmulq_f32(vreinterpretq_f32_s32(vshlq_n_s32::<23>(vaddq_s32(vcvtq_s32_f32(i3), v_127))), p3);
++
++            vst1q_f32(p, vsubq_f32(vdivq_f32(v_two, vaddq_f32(v_one, e0)), v_one));
++            vst1q_f32(p.add(4), vsubq_f32(vdivq_f32(v_two, vaddq_f32(v_one, e1)), v_one));
++            vst1q_f32(p.add(8), vsubq_f32(vdivq_f32(v_two, vaddq_f32(v_one, e2)), v_one));
++            vst1q_f32(p.add(12), vsubq_f32(vdivq_f32(v_two, vaddq_f32(v_one, e3)), v_one));
++            p = p.add(16);
++        }
++    }
++    let n16 = x.len() / 16 * 16;
++    for v in &mut x[n16..] {
++        *v = tanh(*v);
++    }
++}
++
+ /// Grouped 1D conv (group size 4) with ReLU for the decoder:
+ /// `w` is packed as `(d / 4) * k1 * 16` where for group `g`, tap `k`, input `i in 0..4`, the 4 floats are `o = 4*g + 0..4`.
+ /// `rows` is `k1` consecutive rows of length `d`, starting at the desired time offset.
+@@ -1378,6 +1487,8 @@ pub enum Path {
+     Dot,
+     /// aarch64 `smmla` (ARMv8.6 i8mm).
+     Mmla,
++    /// Apple Silicon SME2 (`smopa` / `fmopa`) + NEON `sdot`.
++    Sme,
+     /// wasm SIMD128: widening multiplies (`i16x8.extmul_*_i8x16_s`).
+     Wasm,
+     /// x86-64 AVX / AVX2 (`vpmaddubsw`), AVX-VNNI or AVX-512 VNNI (`vpdpbusd`): `IntX86`.
+@@ -1410,8 +1521,14 @@ pub fn path() -> Path {
+                 Ok("neon") => return Path::Neon,
+                 Ok("dot") if dot => return Path::Dot,
+                 Ok("i8mm") if mmla && dot => return Path::Mmla,
++                #[cfg(target_os = "macos")]
++                Ok("sme") if apple_accel::has_sme() => return Path::Sme,
+                 _ => {}
+             }
++            #[cfg(target_os = "macos")]
++            if apple_accel::has_sme() {
++                return Path::Sme;
++            }
+             // On Apple Silicon, sdot matches smmla's peak int8 MACs/cycle without row-pair interleaving or m=1 waste.
+             if mmla && dot && !cfg!(target_vendor = "apple") {
+                 Path::Mmla
+@@ -1553,12 +1670,17 @@ enum Lay {
+     Pair,
+     /// Panels of 8 outputs, 4 outputs x 4 k per vector (`sdot` by element).
+     Dot4,
++    /// Apple SME2 16-output panels for int8 -> int32 smopa (group == k).
++    Sme8,
+ }
+ 
+ impl Lay {
+     /// Outputs per panel.
+     fn width(self) -> usize {
+-        8
++        match self {
++            Lay::Sme8 => 16,
++            Lay::Pair | Lay::Dot4 => 8,
++        }
+     }
+ }
+ 
+@@ -1570,6 +1692,7 @@ fn place(lay: Lay, int4: bool, o: usize, kk: usize) -> (usize, bool) {
+         (Lay::Pair, true) => ((o / 2) * 16 + (o % 2) * 8 + (kk / 16) * 64 + kk % 8, (kk / 8) % 2 == 1),
+         (Lay::Dot4, false) => ((kk / 4) * 32 + (o / 4) * 16 + (o % 4) * 4 + kk % 4, false),
+         (Lay::Dot4, true) => ((kk / 8) * 32 + (o / 4) * 16 + (o % 4) * 4 + kk % 4, (kk / 4) % 2 == 1),
++        (Lay::Sme8, _) => ((kk / 4) * 64 + o * 4 + (kk % 4), false),
+     }
+ }
+ 
+@@ -1583,7 +1706,14 @@ impl Quant {
+     /// From codes (int8 values, or int4 in -8..=7) and the scale of each (row, group); `group` divides k and is a
+     /// multiple of 16.
+     pub fn new(n: usize, k: usize, group: usize, int4: bool, code: impl Fn(usize, usize) -> i8, scale: impl Fn(usize, usize) -> f32) -> Quant {
+-        let lay = if path() == Path::Dot { Lay::Dot4 } else { Lay::Pair };
++        let lay = match path() {
++            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++            Path::Sme if !int4 && group == k => Lay::Sme8,
++            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++            Path::Sme => Lay::Dot4,
++            Path::Dot => Lay::Dot4,
++            _ => Lay::Pair,
++        };
+         Quant::with_layout(n, k, group, int4, lay, code, scale)
+     }
+ 
+@@ -1639,6 +1769,10 @@ impl Quant {
+     /// row x becomes two int8 rows, x ~ (255 hi + lo) * max / 32512 (`quant16`), multiplied by the same integer kernels
+     /// (twice the work of `gemm`), and the two products are added. Integer paths only.
+     fn gemm_wide(&self, a: &[f32], m: usize, bias: Option<&[f32]>) -> Vec<f32> {
++        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++        if self.lay == Lay::Sme8 {
++            return self.gemm_sme8(a, m, bias, true);
++        }
+         let n = self.n;
+         let two = self.gemm_as(a, 2 * m, None, true);
+         let mut out = crate::pool::any(m * n); // every value is written
+@@ -1663,6 +1797,10 @@ impl Quant {
+         if !matches!(path, Path::F32 | Path::X86) && self.lay == Lay::Dot4 {
+             return self.gemm4(a, m, bias, wide);
+         }
++        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++        if self.lay == Lay::Sme8 {
++            return self.gemm_sme8(a, m, bias, wide);
++        }
+         let mut out = crate::pool::any(m * self.n); // every value is written (blocks of rows, or groups of columns)
+         if path == Path::F32 {
+             #[cfg(target_arch = "x86_64")]
+@@ -1681,8 +1819,8 @@ impl Quant {
+         // the pair layout's own kernels (its layout follows the path; the others meet it only in tests)
+         #[cfg(target_arch = "aarch64")]
+         let path = match path {
+-            Path::Dot if has_i8mm() => Path::Mmla,
+-            Path::Dot => Path::Neon,
++            Path::Dot | Path::Sme if has_i8mm() => Path::Mmla,
++            Path::Dot | Path::Sme => Path::Neon,
+             p => p,
+         };
+         let (n, k, g) = (self.n, self.k, self.group);
+@@ -3969,7 +4107,7 @@ impl QuantF {
+     /// weights are stored for it alone.
+     pub fn new(n: usize, k: usize, code: impl Fn(usize, usize) -> i8, scale: impl Fn(usize) -> f32) -> QuantF {
+         let int = (cfg!(target_arch = "aarch64") || cfg!(all(target_arch = "arm", any(target_os = "android", target_os = "linux"))))
+-            && matches!(path(), Path::Neon | Path::Dot | Path::Mmla)
++            && matches!(path(), Path::Neon | Path::Dot | Path::Mmla | Path::Sme)
+             && k % 16 == 0;
+         QuantF::new_as(n, k, int, code, scale)
+     }
+@@ -4209,6 +4347,12 @@ impl Panels for QuantF {
+ /// Dynamic INT8 attention Q * K^T (rows x dh) * (tk x dh)^T -> (rows x tk) on integer paths (aarch64 dotprod/i8mm),
+ /// falling back to f32 `Packed` GEMM elsewhere.
+ pub fn gemm_attn_qk(q: &[f32], rows: usize, k: &[f32], tk: usize, dh: usize, k_stride: usize, col0: usize) -> Vec<f32> {
++    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++    if rows >= 16 && tk >= 16 {
++        let mut out = crate::pool::any(rows * tk);
++        apple_accel::sgemm_nt(q, rows, dh, dh, &k[col0..], tk, k_stride, None, &mut out, tk);
++        return out;
++    }
+     let p = path();
+     let use_int8 = matches!(p, Path::Dot | Path::Mmla)
+         || (cfg!(all(target_arch = "wasm32", target_feature = "simd128", not(target_feature = "relaxed-simd"))) && p == Path::Wasm);
+@@ -4265,6 +4409,12 @@ pub fn gemm_attn_qk(q: &[f32], rows: usize, k: &[f32], tk: usize, dh: usize, k_s
+ /// Dynamic INT8 attention W * V (rows x tk) * (tk x dh) -> (rows x dh) on integer paths (aarch64 dotprod/i8mm),
+ /// falling back to f32 `Packed` GEMM elsewhere.
+ pub fn gemm_attn_wv(att: &[f32], rows: usize, tk: usize, v: &[f32], dh: usize, v_stride: usize, col0: usize) -> Vec<f32> {
++    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++    if rows >= 16 && tk >= 16 {
++        let mut out = crate::pool::any(rows * dh);
++        apple_accel::sgemm_nn(att, rows, tk, tk, &v[col0..], dh, v_stride, &mut out, dh);
++        return out;
++    }
+     let p = path();
+     let use_int8 = matches!(p, Path::Dot | Path::Mmla)
+         || (cfg!(all(target_arch = "wasm32", target_feature = "simd128", not(target_feature = "relaxed-simd"))) && p == Path::Wasm);
+@@ -4370,13 +4520,101 @@ impl Linear {
+     /// x: m rows of k.
+     pub fn apply(&self, x: &[f32], m: usize) -> Vec<f32> {
+         match &self.w {
+-            Weight::F32(p) => gemm(x, m, p, self.b.as_deref()),
++            Weight::F32(p) => gemm_fast(x, m, p, self.b.as_deref()),
+             Weight::Int(q) => q.gemm(x, m, self.b.as_deref()),
+             Weight::I8(q) => q.gemm(x, m, self.b.as_deref()),
+         }
+     }
+ }
+ 
++#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++#[allow(unsafe_code)]
++mod apple_accel {
++    unsafe extern "C" {
++        fn tinyasr_apple_has_sme() -> i32;
++        fn tinyasr_apple_sgemm_nt(
++            a: *const f32, m: usize, k: usize, lda: usize,
++            b: *const f32, n: usize, ldb: usize,
++            bias: *const f32, c: *mut f32, ldc: usize,
++        );
++        fn tinyasr_apple_sgemm_nn(
++            a: *const f32, m: usize, k: usize, lda: usize,
++            b: *const f32, n: usize, ldb: usize,
++            c: *mut f32, ldc: usize,
++        );
++        fn tinyasr_sme_q8_gemm(
++            a: *const f32, m: usize, wide: i32,
++            w: *const i8, sw: *const f32, bias: *const f32,
++            out: *mut f32, n: usize, k: usize,
++            nb0: usize, nb1: usize, c0: usize, stride: usize,
++        );
++        fn tinyasr_sme_f32_gemm(
++            a: *const f32, m: usize,
++            w_packed16: *const f32, bias: *const f32,
++            out: *mut f32, n: usize, k: usize,
++            nb0: usize, nb1: usize, c0: usize, stride: usize,
++        );
++    }
++
++    pub fn has_sme() -> bool {
++        unsafe { tinyasr_apple_has_sme() != 0 }
++    }
++
++    pub fn use_sme() -> bool {
++        super::path() == super::Path::Sme
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn sgemm_nt(a: &[f32], m: usize, k: usize, lda: usize, b: &[f32], n: usize, ldb: usize, bias: Option<&[f32]>, c: &mut [f32], ldc: usize) {
++        assert!(m == 0 || (m - 1) * lda + k <= a.len());
++        assert!(n == 0 || (n - 1) * ldb + k <= b.len());
++        assert!(m == 0 || (m - 1) * ldc + n <= c.len());
++        let bp = bias.map_or(core::ptr::null(), |b| {
++            assert!(b.len() >= n);
++            b.as_ptr()
++        });
++        unsafe { tinyasr_apple_sgemm_nt(a.as_ptr(), m, k, lda, b.as_ptr(), n, ldb, bp, c.as_mut_ptr(), ldc) };
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn sgemm_nn(a: &[f32], m: usize, k: usize, lda: usize, b: &[f32], n: usize, ldb: usize, c: &mut [f32], ldc: usize) {
++        assert!(m == 0 || (m - 1) * lda + k <= a.len());
++        assert!(k == 0 || (k - 1) * ldb + n <= b.len());
++        assert!(m == 0 || (m - 1) * ldc + n <= c.len());
++        unsafe { tinyasr_apple_sgemm_nn(a.as_ptr(), m, k, lda, b.as_ptr(), n, ldb, c.as_mut_ptr(), ldc) };
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn sme_q8(a: &[f32], m: usize, wide: bool, w: &[u8], sw: &[f32], bias: Option<&[f32]>, out: &mut [f32], n: usize, k: usize, nb0: usize, nb1: usize, c0: usize, stride: usize) {
++        let bp = bias.map_or(core::ptr::null(), |b| b.as_ptr());
++        unsafe { tinyasr_sme_q8_gemm(a.as_ptr(), m, if wide { 1 } else { 0 }, w.as_ptr() as *const i8, sw.as_ptr(), bp, out.as_mut_ptr(), n, k, nb0, nb1, c0, stride) };
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn sme_f32(a: &[f32], m: usize, w: &[f32], bias: Option<&[f32]>, out: &mut [f32], n: usize, k: usize, nb0: usize, nb1: usize, c0: usize, stride: usize) {
++        let bp = bias.map_or(core::ptr::null(), |b| b.as_ptr());
++        unsafe { tinyasr_sme_f32_gemm(a.as_ptr(), m, w.as_ptr(), bp, out.as_mut_ptr(), n, k, nb0, nb1, c0, stride) };
++    }
++}
++
++#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
++impl Quant {
++    #[inline(never)]
++    fn gemm_sme8(&self, a: &[f32], m: usize, bias: Option<&[f32]>, wide: bool) -> Vec<f32> {
++        let (n, k) = (self.n, self.k);
++        let np = n.div_ceil(16);
++        let mut out = crate::pool::any(m * n);
++        let work = m * n * k * if wide { 2 } else { 1 };
++        let mb = crate::par::block_rows(m, 64);
++        crate::par::chunks_mut(&mut out, mb * n, work, |blk, o| {
++            let r0 = blk * mb;
++            let rows = o.len() / n;
++            apple_accel::sme_q8(&a[r0 * k..(r0 + rows) * k], rows, wide, &self.w, &self.s, bias, o, n, k, 0, np, 0, n);
++        });
++        out
++    }
++}
++
+ // ---------------------------------------------------------------------------------------------- x86-64
+ 
+ /// SIMD level of an x86-64 CPU, detected at run time: SSE2 (every x86-64; what the plain Rust auto-vectorizes to),
+diff --git a/src/model.rs b/src/model.rs
+index d9b2588..fedc4d2 100644
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -755,11 +755,16 @@ impl NonlinAttn {
+         let z = self.inp.apply(x, t);
+         let mut xs = zeros(t * hid);
+         crate::par::chunks_mut(&mut xs, 64 * hid, t * hid * 16, |b, o| {
++            for (i, row) in o.chunks_exact_mut(hid).enumerate() {
++                let r = &z[(b * 64 + i) * 3 * hid..(b * 64 + i + 1) * 3 * hid];
++                row.copy_from_slice(&r[..hid]);
++            }
++            crate::kernels::tanh_inplace(o);
+             crate::kernels::vector(#[inline(always)] || {
+                 for (i, row) in o.chunks_exact_mut(hid).enumerate() {
+-                    let r = &z[(b * 64 + i) * 3 * hid..(b * 64 + i + 1) * 3 * hid];
++                    let r = &z[(b * 64 + i) * 3 * hid + hid..(b * 64 + i) * 3 * hid + 2 * hid];
+                     for c in 0..hid {
+-                        row[c] = r[hid + c] * tanh(r[c]);
++                        row[c] *= r[c];
+                     }
+                 }
+             });
+@@ -803,14 +808,15 @@ impl Conv {
+         let rb = crate::par::block_rows(t, RB);
+         crate::par::chunks_mut(&mut g, rb * d, 2 * t * d * d, |b, o| {
+             let r = o.len() / d;
+-            let z = self.inp.apply(&x[b * rb * d..(b * rb + r) * d], r);
+-            crate::kernels::vector(#[inline(always)] || {
+-                for (row, z) in o.chunks_exact_mut(d).zip(z.chunks_exact(2 * d)) {
++            let mut z = self.inp.apply(&x[b * rb * d..(b * rb + r) * d], r);
++            for (row, zr) in o.chunks_exact_mut(d).zip(z.chunks_exact_mut(2 * d)) {
++                crate::kernels::sigmoid_inplace(&mut zr[d..2 * d]);
++                crate::kernels::vector(#[inline(always)] || {
+                     for c in 0..d {
+-                        row[c] = z[c] * sigmoid(z[d + c]);
++                        row[c] = zr[c] * zr[d + c];
+                     }
+-                }
+-            });
++                });
++            }
+             give(z);
+         });
+         // causal part over (left pad or cache) + this input
+@@ -1229,11 +1235,20 @@ impl Lstm {
+         let mut g = self.ih.apply(x, 1);
+         let r = self.hh.apply(h, 1);
+         g.iter_mut().zip(&r).for_each(|(a, b)| *a += b);
++        crate::kernels::sigmoid_inplace(&mut g[..2 * n]);
++        crate::kernels::tanh_inplace(&mut g[2 * n..3 * n]);
++        crate::kernels::sigmoid_inplace(&mut g[3 * n..4 * n]);
+         crate::kernels::vector(#[inline(always)] || {
+             for j in 0..n {
+-                let (i, f, gg, o) = (sigmoid(g[j]), sigmoid(g[n + j]), tanh(g[2 * n + j]), sigmoid(g[3 * n + j]));
+-                c[j] = f * c[j] + i * gg;
+-                h[j] = o * tanh(c[j]);
++                let cj = g[n + j] * c[j] + g[j] * g[2 * n + j];
++                c[j] = cj;
++                h[j] = cj;
++            }
++        });
++        crate::kernels::tanh_inplace(h);
++        crate::kernels::vector(#[inline(always)] || {
++            for j in 0..n {
++                h[j] *= g[3 * n + j];
+             }
+         });
+     }
+@@ -1947,13 +1962,22 @@ impl Model {
+             let r = l.hh.apply(&hp, n);
+             g.iter_mut().zip(&r).for_each(|(a, b)| *a += b);
+             for (b, dec) in decs.iter_mut().enumerate() {
+-                let g = &g[b * 4 * hn..(b + 1) * 4 * hn];
++                let gb = &mut g[b * 4 * hn..(b + 1) * 4 * hn];
++                crate::kernels::sigmoid_inplace(&mut gb[..2 * hn]);
++                crate::kernels::tanh_inplace(&mut gb[2 * hn..3 * hn]);
++                crate::kernels::sigmoid_inplace(&mut gb[3 * hn..4 * hn]);
+                 let (c, h) = (&mut dec.c, &mut dec.h);
+                 crate::kernels::vector(#[inline(always)] || {
+                     for j in 0..hn {
+-                        let (i, f, gg, o) = (sigmoid(g[j]), sigmoid(g[hn + j]), tanh(g[2 * hn + j]), sigmoid(g[3 * hn + j]));
+-                        c[j] = f * c[j] + i * gg;
+-                        h[j] = o * tanh(c[j]);
++                        let cj = gb[hn + j] * c[j] + gb[j] * gb[2 * hn + j];
++                        c[j] = cj;
++                        h[j] = cj;
++                    }
++                });
++                crate::kernels::tanh_inplace(h);
++                crate::kernels::vector(#[inline(always)] || {
++                    for j in 0..hn {
++                        h[j] *= gb[3 * hn + j];
+                     }
+                 });
+             }
+@@ -1979,13 +2003,13 @@ impl Model {
+     /// Joiner hidden of every hypothesis at encoder frame i (rows), from the projected encoder output `ep`.
+     fn joint_rows(&self, ep: &[f32], i: usize, decs: &[&Decoding]) -> Vec<f32> {
+         let jd = self.joiner.enc.n();
+-        let mut h = Vec::with_capacity(decs.len() * jd);
+-        for dec in decs {
+-            let at = h.len();
+-            h.resize(at + jd, 0.0);
+-            let (hr, e) = (&mut h[at..], &ep[i * jd..(i + 1) * jd]);
+-            crate::kernels::vector(#[inline(always)] || hr.iter_mut().zip(e).zip(&dec.out).for_each(|((v, e), o)| *v = tanh(e + o)));
++        let mut h = vec![0.0f32; decs.len() * jd];
++        let e = &ep[i * jd..(i + 1) * jd];
++        for (bi, dec) in decs.iter().enumerate() {
++            let hr = &mut h[bi * jd..(bi + 1) * jd];
++            crate::kernels::vector(#[inline(always)] || hr.iter_mut().zip(e).zip(&dec.out).for_each(|((v, e), o)| *v = e + o));
+         }
++        crate::kernels::tanh_inplace(&mut h);
+         h
+     }
+ 
+@@ -2374,7 +2398,8 @@ impl Model {
+         let mut i = dec.skip;
+         while i < t {
+             let e = &ep[i * jd..(i + 1) * jd];
+-            crate::kernels::vector(#[inline(always)] || h.iter_mut().zip(e).zip(&dec.out).for_each(|((v, e), o)| *v = tanh(e + o)));
++            crate::kernels::vector(#[inline(always)] || h.iter_mut().zip(e).zip(&dec.out).for_each(|((v, e), o)| *v = e + o));
++            crate::kernels::tanh_inplace(&mut h);
+             let logit = out.apply(&h, 1);
+             let dl = dur.apply(&h, 1);
+             let best = argmax(&logit, 0);
+diff --git a/src/par.rs b/src/par.rs
+index d76c87d..21806f7 100644
+--- a/src/par.rs
++++ b/src/par.rs
+@@ -188,14 +188,26 @@ mod imp {
+ 
+     /// f(i, chunk i) for the chunks of `out` (`len` values each, the last one shorter), in parallel when the current
+     /// executor has threads and the step (`work` in all) is worth it.
++    #[allow(unsafe_code)]
+     pub fn chunks_mut<T: Send>(out: &mut [T], len: usize, work: usize, f: impl Fn(usize, &mut [T]) + Sync) {
+-        if work < super::MIN_WORK || out.len() <= len || threads() < 2 {
+-            out.chunks_mut(len.max(1)).enumerate().for_each(|(i, c)| f(i, c));
++        let step = len.max(1);
++        if work < super::MIN_WORK || out.len() <= step || threads() < 2 {
++            out.chunks_mut(step).enumerate().for_each(|(i, c)| f(i, c));
+             return;
+         }
+-        // one lock per chunk, each taken once: disjoint &mut access, checked by the compiler
+-        let parts: Vec<Mutex<&mut [T]>> = out.chunks_mut(len.max(1)).map(Mutex::new).collect();
+-        run(parts.len(), &|i| f(i, &mut parts[i].lock().unwrap_or_else(|e| e.into_inner())));
++        struct Ptr<T>(*mut T);
++        unsafe impl<T: Send> Sync for Ptr<T> {}
++        impl<T> Ptr<T> { #[inline(always)] fn ptr(&self) -> *mut T { self.0 } }
++        let base = Ptr(out.as_mut_ptr());
++        let total = out.len();
++        let n = total.div_ceil(step);
++        run(n, &|i| {
++            let s = i * step;
++            let l = step.min(total - s);
++            // SAFETY: each task index `i` in 0..n runs once and accesses the disjoint slice `[s..s+l)`.
++            let slice = unsafe { core::slice::from_raw_parts_mut(base.ptr().add(s), l) };
++            f(i, slice);
++        });
+     }
+ 
+     /// [f(0), .., f(n - 1)], in parallel when the current executor has threads and the step (`work` in all) is
+diff --git a/src/vad.rs b/src/vad.rs
+index 2acc62e..b21a70c 100644
+--- a/src/vad.rs
++++ b/src/vad.rs
+@@ -6,7 +6,7 @@
+ use alloc::vec;
+ use alloc::vec::Vec;
+ 
+-use crate::kernels::{Packed, gemm, sigmoid, tanh};
++use crate::kernels::{Packed, gemm_fast_into as gemm_into, sigmoid};
+ 
+ #[cfg(not(feature = "std"))]
+ use crate::compat::F32Ext;
+@@ -32,17 +32,37 @@ pub struct Vad {
+     out_b: f32,
+ }
+ 
+-/// The running state of one audio stream.
++/// The running state of one audio stream, with reusable scratch buffers (zero heap allocs per chunk).
+ #[derive(Clone)]
+ pub struct VadState {
+     h: Vec<f32>,
+     c: Vec<f32>,
+     ctx: Vec<f32>,
++    a: Vec<f32>,
++    frames: Vec<f32>,
++    spec: Vec<f32>,
++    buf1: Vec<f32>,
++    buf2: Vec<f32>,
++    col: Vec<f32>,
++    gi: Vec<f32>,
++    gh: Vec<f32>,
+ }
+ 
+ impl VadState {
+     pub fn new() -> VadState {
+-        VadState { h: vec![0.0; H], c: vec![0.0; H], ctx: vec![0.0; CTX] }
++        VadState {
++            h: vec![0.0; H],
++            c: vec![0.0; H],
++            ctx: vec![0.0; CTX],
++            a: vec![0.0; CTX + CHUNK + 64],
++            frames: vec![0.0; 4 * 256],
++            spec: vec![0.0; 4 * 258],
++            buf1: vec![0.0; 4 * 129],
++            buf2: vec![0.0; 4 * 128],
++            col: vec![0.0; 4 * 129 * 3],
++            gi: vec![0.0; 4 * H],
++            gh: vec![0.0; 4 * H],
++        }
+     }
+ }
+ 
+@@ -90,49 +110,85 @@ impl Vad {
+         })
+     }
+ 
+-    /// Speech probability of the next 512 samples.
++    /// Speech probability of the next 512 samples (zero heap allocations).
+     pub fn chunk(&self, st: &mut VadState, x: &[f32]) -> f32 {
+         assert_eq!(x.len(), CHUNK);
+         // context + chunk, reflect-padded by 64 on the right
+         let n = CTX + CHUNK;
+-        let mut a = vec![0.0; n + 64];
+-        a[..CTX].copy_from_slice(&st.ctx);
+-        a[CTX..n].copy_from_slice(x);
++        st.a[..CTX].copy_from_slice(&st.ctx);
++        st.a[CTX..n].copy_from_slice(x);
+         for i in 0..64 {
+-            a[n + i] = a[n - 2 - i];
++            st.a[n + i] = st.a[n - 2 - i];
+         }
+         st.ctx.copy_from_slice(&x[CHUNK - CTX..]);
+         // STFT magnitudes: 4 frames x 129 bins (time-major)
+-        let t = (a.len() - 256) / 128 + 1;
+-        let mut frames = vec![0.0; t * 256];
+-        for (i, f) in frames.chunks_exact_mut(256).enumerate() {
+-            f.copy_from_slice(&a[i * 128..i * 128 + 256]);
++        let t = (st.a.len() - 256) / 128 + 1;
++        for i in 0..t {
++            st.frames[i * 256..(i + 1) * 256].copy_from_slice(&st.a[i * 128..i * 128 + 256]);
++        }
++        gemm_into(&st.frames[..t * 256], t, &self.basis, None, &mut st.spec[..t * 258]);
++        for i in 0..t {
++            let r = &st.spec[i * 258..(i + 1) * 258];
++            let o = &mut st.buf1[i * 129..(i + 1) * 129];
++            for k in 0..129 {
++                o[k] = (r[k] * r[k] + r[129 + k] * r[129 + k]).sqrt();
++            }
+         }
+-        let spec = gemm(&frames, t, &self.basis, None);
+-        let mut h: Vec<f32> = spec.chunks_exact(258).flat_map(|r| (0..129).map(move |k| (r[k] * r[k] + r[129 + k] * r[129 + k]).sqrt())).collect();
+-        let (mut frames, mut ch) = (t, 129);
++        let (mut frames, mut ch) = (t, 129usize);
++        let mut src_is_1 = true;
+         for c in &self.convs {
+             let out_t = (frames - 1) / c.stride + 1;
+-            let col = im2col(&h, frames, ch, out_t, c.stride);
+-            h = gemm(&col, out_t, &c.w, Some(&c.b));
+-            h.iter_mut().for_each(|v| *v = v.max(0.0));
++            let col_len = out_t * ch * 3;
++            let col = &mut st.col[..col_len];
++            col.fill(0.0);
++            let src = if src_is_1 { &st.buf1[..frames * ch] } else { &st.buf2[..frames * ch] };
++            for (ti, row) in col.chunks_exact_mut(ch * 3).enumerate() {
++                for j in 0..3 {
++                    let sidx = (ti * c.stride + j) as isize - 1;
++                    if sidx < 0 || sidx as usize >= frames {
++                        continue;
++                    }
++                    let s = &src[sidx as usize * ch..(sidx as usize + 1) * ch];
++                    for (i, &v) in s.iter().enumerate() {
++                        row[i * 3 + j] = v;
++                    }
++                }
++            }
++            let out_len = out_t * c.w.n;
++            let dst = if src_is_1 { &mut st.buf2[..out_len] } else { &mut st.buf1[..out_len] };
++            gemm_into(col, out_t, &c.w, Some(&c.b), dst);
++            dst.iter_mut().for_each(|v| *v = v.max(0.0));
+             (frames, ch) = (out_t, c.w.n);
++            src_is_1 = !src_is_1;
+         }
++        let h_in = if src_is_1 { &st.buf1[..H] } else { &st.buf2[..H] };
+         // one frame of 128 left: LSTM cell (gates i, f, g, o)
+-        let gi = gemm(&h[..H], 1, &self.w_ih, Some(&self.b));
+-        let gh = gemm(&st.h, 1, &self.w_hh, None);
++        gemm_into(h_in, 1, &self.w_ih, Some(&self.b), &mut st.gi);
++        gemm_into(&st.h, 1, &self.w_hh, None, &mut st.gh);
++        for j in 0..4 * H {
++            st.gi[j] += st.gh[j];
++        }
++        crate::kernels::sigmoid_inplace(&mut st.gi[..2 * H]);
++        crate::kernels::tanh_inplace(&mut st.gi[2 * H..3 * H]);
++        crate::kernels::sigmoid_inplace(&mut st.gi[3 * H..4 * H]);
++        for j in 0..H {
++            let cj = st.gi[H + j] * st.c[j] + st.gi[j] * st.gi[2 * H + j];
++            st.c[j] = cj;
++            st.h[j] = cj;
++        }
++        crate::kernels::tanh_inplace(&mut st.h);
++        let mut z = self.out_b;
+         for j in 0..H {
+-            let g = |k: usize| gi[k * H + j] + gh[k * H + j];
+-            let (i, f, c, o) = (sigmoid(g(0)), sigmoid(g(1)), tanh(g(2)), sigmoid(g(3)));
+-            st.c[j] = f * st.c[j] + i * c;
+-            st.h[j] = o * tanh(st.c[j]);
++            let hj = st.h[j] * st.gi[3 * H + j];
++            st.h[j] = hj;
++            z += hj.max(0.0) * self.out_w[j];
+         }
+-        let z: f32 = st.h.iter().zip(&self.out_w).map(|(h, w)| h.max(0.0) * w).sum::<f32>() + self.out_b;
+         sigmoid(z)
+     }
+ }
+ 
+ /// Rows of [channel][tap] for a k=3, pad=1 convolution over time-major input (frames x ch).
++#[allow(dead_code)]
+ pub fn im2col(x: &[f32], frames: usize, ch: usize, out_frames: usize, stride: usize) -> Vec<f32> {
+     let mut col = vec![0.0; out_frames * ch * 3];
+     for (t, row) in col.chunks_exact_mut(ch * 3).enumerate() {

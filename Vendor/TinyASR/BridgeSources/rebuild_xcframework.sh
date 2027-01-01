@@ -17,9 +17,15 @@ echo "Fetching tinyasr $revision"
 git init -q "$work/tinyasr"
 cd "$work/tinyasr"
 git remote add origin https://github.com/dkaraush/tinyasr.git
-git sparse-checkout set src include
+git sparse-checkout set src include Cargo.toml LICENSE
 git fetch -q --filter=blob:none --depth 1 origin "$revision"
 git checkout -q FETCH_HEAD
+
+patch="$vendor/BridgeSources/apple_sme2_accelerate.patch"
+if [[ -f "$patch" ]]; then
+  echo "Applying Apple SME2 + Accelerate patch"
+  git apply "$patch"
+fi
 
 echo "Building for $target, macOS $deployment and later"
 command -v rustup >/dev/null && rustup target add "$target" >/dev/null 2>&1

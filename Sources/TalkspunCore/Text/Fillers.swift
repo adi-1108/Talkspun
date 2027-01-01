@@ -11,6 +11,7 @@ enum Fillers {
     private static let marks = CharacterSet(charactersIn: ".,?!;:…-–—")
 
     static func remove(from text: String) -> String {
+        guard self.mayContainFillerOrTrailingDots(text) else { return text }
         let words = text.split(separator: " ")
         var kept: [String] = []
         var index = 0
@@ -38,6 +39,48 @@ enum Fillers {
             }
         }
         return self.withoutTrailingDots(kept.joined(separator: " "))
+    }
+
+    /// Fast zero-allocation pre-check. True when the text may contain a filler word, trailing dots, or double spaces.
+    private static func mayContainFillerOrTrailingDots(_ text: String) -> Bool {
+        var str = text
+        return str.withUTF8 { bytes in
+            let n = bytes.count
+            guard n > 0 else { return false }
+            if bytes[0] == 0x20 || bytes[n - 1] == 0x20 { return true }
+            // Trailing "..." or UTF-8 ellipsis "…" (E2 80 A6)
+            if n >= 3 && ((bytes[n - 1] == 0x2E && bytes[n - 2] == 0x2E && bytes[n - 3] == 0x2E)
+                || (bytes[n - 3] == 0xE2 && bytes[n - 2] == 0x80 && bytes[n - 1] == 0xA6)) { return true }
+            var i = 0
+            while i < n {
+                if bytes[i] == 0x20 && i + 1 < n && bytes[i + 1] == 0x20 { return true }
+                // Check for 2-3 letter filler candidate: [uehm][mhr]{1,2} at a word boundary
+                let b = bytes[i] | 32
+                if (b == 117 || b == 101 || b == 104 || b == 109) // u, e, h, m
+                    && (i == 0 || !Self.isASCIIAlpha(bytes[i - 1])) {
+                    var j = i + 1
+                    while j < n && j - i <= 3 && Self.isASCIIAlpha(bytes[j]) { j += 1 }
+                    let len = j - i
+                    if (len == 2 || len == 3) && (j == n || !Self.isASCIIAlpha(bytes[j])) {
+                        let c1 = bytes[i + 1] | 32
+                        if c1 == 109 || c1 == 104 || c1 == 114 { // m, h, r
+                            if len == 2 { return true }
+                            let c2 = bytes[i + 2] | 32
+                            if c2 == 109 || c2 == 104 { return true }
+                        }
+                    }
+                    i = j
+                    continue
+                }
+                i += 1
+            }
+            return false
+        }
+    }
+
+    @inline(__always)
+    private static func isASCIIAlpha(_ b: UInt8) -> Bool {
+        (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
     }
 
     /// The speech model writes "..." when the recording ends in silence. A wanted ellipsis is said as "literal ellipsis".
