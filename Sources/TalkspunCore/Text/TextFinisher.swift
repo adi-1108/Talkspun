@@ -58,7 +58,7 @@ public final class TextFinisher: TextFinishing, @unchecked Sendable {
     private func finishPart(_ heard: String, language: String?, destination: Destination, rules: VocabularyRules,
                             preferences: Preferences, cleans: Bool, before: String, item: Bool,
                             likelyEnglish: Bool? = nil) -> String {
-        var text = cleans ? SplitCorrections.join(Asides.remove(from: Fillers.remove(from: heard))) : heard
+        var text = cleans ? SplitCorrections.join(Restarts.remove(from: Asides.remove(from: Fillers.remove(from: heard)))) : heard
         if item && cleans { text = SpokenLists.withoutRestart(text) }
         let applied = rules.apply(to: text)
         text = applied.text

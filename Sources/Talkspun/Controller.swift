@@ -284,9 +284,10 @@ final class Controller {
     }
 
     private func installAppleModel() {
-        guard !self.installsAppleModel, self.model.appleModel != .ready else { return }
+        guard !self.installsAppleModel else { return }
         self.installsAppleModel = true
-        self.model.appleModel = .downloading(0)
+        let isHere = self.model.appleModel == .ready
+        if !isHere { self.model.appleModel = .downloading(0) }
         Task { [weak self] in
             do {
                 try await AppleSpeech.install { done in
@@ -297,6 +298,8 @@ final class Controller {
                 }
                 let state = await AppleSpeech.state()
                 self?.model.appleModel = state
+            } catch where isHere {
+                // It works all the same. macOS may only remove it sooner.
             } catch {
                 self?.model.appleModel = .failed("Apple's model could not be downloaded. \(error.localizedDescription)")
             }

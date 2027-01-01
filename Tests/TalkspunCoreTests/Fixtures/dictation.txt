@@ -43,6 +43,23 @@ very very good => Very very good.
 bye bye => Bye bye.
 I need no no more sugar => I need no no more sugar.
 
+## Phrases started again
+We met in a, in a, in a small room. => We met in a small room.
+I haven't checked I haven't checked the oven yet. => I haven't checked the oven yet.
+It was it was raining all day. => It was raining all day.
+And when the trains when the trains are late we walk. => And when the trains are late we walk.
+They're they're coming on Friday. => They're coming on Friday.
+Do you do you want some tea? => Do you want some tea?
+
+## Said twice on purpose
+Come on, come on, we are late.
+I did it, I did it!
+It went on and on and on.
+Thank you thank you for the flowers.
+We flew to New York New York.
+It is late. It is late.
+I told you you could come.
+
 ## Self-corrections
 Call me at eleven no sorry at noon => Call me at noon.
 We have to leave by seven no eight no nine => We have to leave by 9.

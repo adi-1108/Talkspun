@@ -275,8 +275,11 @@ let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map { URL(fi
         let hinted = try await speech.transcribe(samples)
         #expect(!plain.text.contains("Rohan") && hinted.text.contains("Rohan"), "\(plain.text) | \(hinted.text)")
         #expect(hinted.language == "en")
-        // Work done ahead uses the same hints.
-        #expect(try await self.dictate(samples, to: speech, utterance: 1) == hinted)
+        // Work done ahead uses the same hints. Text that was ready at a pause saw less of the silence after it, which can
+        // move a word by a frame or two of 40 ms.
+        let live = try await self.dictate(samples, to: speech, utterance: 1)
+        #expect(live.text == hinted.text && live.words.map(\.text) == hinted.words.map(\.text))
+        #expect(zip(live.words, hinted.words).allSatisfy { abs($0.start - $1.start) < 0.1 })
         speech.listen(for: [])
         #expect(try await speech.transcribe(samples) == plain)
     }

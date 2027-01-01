@@ -8,6 +8,7 @@ import Testing
 private final class Tiny: LanguageHearing, @unchecked Sendable {
     var canHearEnglish = true
     var language = "en"
+    var text = "tiny"
     var error: (any Error)?
     private(set) var cancelled: [Int] = []
     func language(of samples: [Float]) async throws -> String { self.language }
@@ -18,11 +19,11 @@ private final class Tiny: LanguageHearing, @unchecked Sendable {
     func preview(_ samples: [Float]) async -> String? { "tiny draft" }
     func finish(utterance: Int, samples: [Float]) async throws -> RecognizedSpeech {
         if let error { throw error }
-        return RecognizedSpeech(text: "tiny", packID: "en-ru-uk", language: self.language)
+        return RecognizedSpeech(text: self.text, packID: "en-ru-uk", language: self.language)
     }
     func cancel(utterance: Int) { self.cancelled.append(utterance) }
     func transcribe(_ samples: [Float], progress: (@Sendable (Double) -> Void)?) async throws -> RecognizedSpeech {
-        RecognizedSpeech(text: "tiny file", language: self.language)
+        RecognizedSpeech(text: self.text.isEmpty ? "" : "tiny file", language: self.language)
     }
 }
 
@@ -96,6 +97,16 @@ private final class Apple: EnglishListening, EnglishRecording, @unchecked Sendab
         }
     }
 
+    /// Apple writes "I" or "Yeah, it's" for a fan or an empty room.
+    @Test func wordsOnlyAppleHearsAreNotWritten() async throws {
+        let tiny = Tiny(), apple = Apple()
+        tiny.text = ""
+        #expect(try await self.dictate(tiny, apple).text == "")
+        let speech = AccurateSpeech(tiny, english: apple)
+        speech.isAccurate = true
+        #expect(try await speech.transcribe(Self.samples, progress: nil).text == "")
+    }
+
     @Test func cancellingStopsBoth() async {
         let tiny = Tiny(), apple = Apple(), speech = AccurateSpeech(tiny, english: apple)
         speech.isAccurate = true
@@ -127,9 +138,9 @@ private final class Apple: EnglishListening, EnglishRecording, @unchecked Sendab
     }
 }
 
-@Suite(.serialized, .enabled(if: models != nil)) struct AccurateSpeechModelTests {
-    private func speech() async throws -> AccurateSpeech? {
-        guard await AppleSpeech.state() == .ready else { return nil }
+@Suite(.serialized, .enabled(if: models != nil), .enabled("needs Apple's English model") { await AppleSpeech.state() == .ready })
+struct AccurateSpeechModelTests {
+    private func speech() async throws -> AccurateSpeech {
         let speech = AccurateSpeech(TinySpeech(models: try #require(models)))
         try await speech.prepare(packs: ["en-ru-uk"], muted: ["ru", "uk"])
         speech.isAccurate = true
@@ -137,7 +148,7 @@ private final class Apple: EnglishListening, EnglishRecording, @unchecked Sendab
     }
 
     @Test func aRecordingAndAFileReadTheSame() async throws {
-        guard let speech = try await self.speech() else { return }
+        let speech = try await self.speech()
         let samples = try await spoken("The garden gate was open, so the neighbours walked in and sat down by the pond.")
         let buffer = SampleBuffer()
         speech.begin(utterance: 1, buffer: buffer)
@@ -152,16 +163,17 @@ private final class Apple: EnglishListening, EnglishRecording, @unchecked Sendab
     }
 
     @Test func silenceAndNoiseHaveNoWords() async throws {
-        guard let speech = try await self.speech() else { return }
+        let speech = try await self.speech()
         var random = SystemRandomNumberGenerator()
-        for level in [Float(0), 0.002, 0.03] {
+        for level in [Float(0), 0.002, 0.03, 0.03, 0.03, 0.1, 0.1, 0.1] {
             let samples = (0..<64_000).map { _ in Float.random(in: -1...1, using: &random) * level }
             #expect(try await speech.finish(utterance: 1, samples: samples).text == "")
+            #expect(try await speech.transcribe(samples, progress: nil).text == "")
         }
     }
 
     @Test func russianIsNotWrittenInEnglish() async throws {
-        guard let speech = try await self.speech() else { return }
+        let speech = try await self.speech()
         try await speech.prepare(packs: ["en-ru-uk"], muted: [])
         let samples = try await spoken("Сегодня хорошая погода, и мы пойдём гулять в парк.", voice: "Milena")
         guard !samples.isEmpty else { return }

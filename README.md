@@ -14,12 +14,15 @@ Hold a key, say what you want to write, let go. The text lands where your cursor
 ## Why another dictation app
 
 - **Small.** English is a 40 MB download and 46 MB on disk. Whisper base.en, which is about as accurate, takes 148 MB.
-- **Quick.** It works while you talk, so the text is ready 58 ms after you stop (median, on an M5 Pro).
+- **Quick.** It works while you talk. In 44 of 60 test clips the text was ready within 10 ms of the end, and in all of
+  them within 140 ms (on an M5 Pro). A short pause before you let go is what makes it quick.
 - **Good at Hindi.** 12% of the words come out wrong in our test. With Whisper large-v3-turbo it is 31%.
 - **Light.** About 26 MB of memory at rest and no processor time. Writing down a five second note takes about 70 MB, a
   thirty second one about 190 MB, and it gives that back after 20 seconds. Whisper base.en takes 400 MB.
 - **Private.** Speech recognition and cleanup run on your Mac. No account, no analytics, no cloud. The only network use is
-  downloading a language, and [a check](scripts/check_network.sh) keeps it that way.
+  downloading a language when you ask for it, and [a check](scripts/check_network.sh) keeps it that way.
+- **More accurate English, if you want it.** On macOS 26 a switch in Settings lets Apple's on-device transcriber write the final
+  text. It makes about half the mistakes in clear speech (1.9% instead of 4.1%) and takes about a tenth of a second longer. It is off by default.
 - **Tidy.** It applies your corrections, takes out repeats and "you know", writes numbers and amounts, and knows
   "literal new line" and "fire emoji". It can only drop, keep and punctuate your words. It cannot make up new ones.
 - **Lists and new lines.** Say “bullet point” before each item, or “number one”, “number two” and so on.
@@ -27,7 +30,7 @@ Hold a key, say what you want to write, let go. The text lands where your cursor
 - **Knows your names.** Add them to the vocabulary and it listens for them. With 20 names on
   the list, our test got 80% of them right instead of 62%.
 - **73 languages.** Download the ones you speak. Cleanup is English only for now: [help is welcome](CONTRIBUTING.md).
-- **Yours.** GPL-3.0, 13,000 lines of Swift and C++, builds with one command and without Xcode.
+- **Yours.** GPL-3.0, 16,000 lines of Swift and C++, builds with one command and without Xcode.
 
 ## Benchmarks
 
@@ -95,15 +98,16 @@ A sentence that came out wrong is the most useful thing you can send.
 ## How it works
 
 1. The microphone is read as 16 kHz samples in memory. Nothing is written to disk.
-2. [TinyASR](https://github.com/dkaraush/tinyasr) turns speech into words while you are still talking.
+2. [TinyASR](https://github.com/dkaraush/tinyasr) turns speech into words while you are still talking. With "More accurate English" on, Apple's
+   transcriber listens too, and TinyASR's words are used whenever Apple's are missing or late.
 3. Our own tokenizer splits them, 64 bytes at a time. Links, file names and version numbers stay whole.
 4. [Rules and a 170 KB model](docs/CLEANUP.md) turn the words you said into the words you meant, in 0.04 ms for a typical note.
 5. The text is pasted at your cursor, and your clipboard is put back.
 
 ## What it does not do
 
-- It is not the most accurate in English. Apple's own transcriber and the big Whisper models mishear less, see the benchmarks.
-  Your vocabulary helps with names.
+- On its own it is not the most accurate in English. Apple's transcriber and the big Whisper models mishear less, see the
+  benchmarks. You can switch Apple's on for English. It does not listen for your vocabulary, so names can come out worse.
 - It does not rewrite, summarise or answer. It writes down what you say.
 - It writes one language per recording. If you switch in the middle, words can get lost.
 - It does not record meetings.

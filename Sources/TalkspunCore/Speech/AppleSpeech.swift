@@ -24,6 +24,8 @@ public enum AppleSpeech {
     /// Nil where this Mac cannot run it: before macOS 26, or without the hardware.
     public static func state() async -> LanguagePack.State? {
         guard #available(macOS 26, *), SpeechTranscriber.isAvailable, let locale = await AppleListener.locale() else { return nil }
+        // `status` calls a model "supported" that is here, but that this app has not reserved yet.
+        if await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) { return .ready }
         switch await AssetInventory.status(forModules: [AppleListener.transcriber(locale)]) {
         case .installed: return .ready
         case .downloading: return .downloading(0)
@@ -32,7 +34,7 @@ public enum AppleSpeech {
         }
     }
 
-    /// Lets macOS download the model from Apple. Returns at once when it is here already.
+    /// Tells macOS that this app needs the model, so it is kept, and lets it download the model from Apple if it is missing.
     public static func install(progress: @escaping @Sendable (Double) -> Void) async throws {
         guard #available(macOS 26, *), let locale = await AppleListener.locale() else { return }
         guard let request = try await AssetInventory.assetInstallationRequest(supporting: [AppleListener.transcriber(locale)]) else { return }

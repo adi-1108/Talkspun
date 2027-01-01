@@ -18,6 +18,36 @@ In short:
 All numbers come from one Mac (Apple M5 Pro, 24 GB, macOS 27.3.1). Brackets show the 95% interval: where the number would
 probably land with other speakers.
 
+## Update, January 2027
+
+Two things changed after the tables below were made: Talkspun now finishes its work in the pauses while you talk, and there is a
+switch for more accurate English. Same Mac and same recordings. "Before" is the previous version, measured again with the same
+scoring, so a few numbers differ by a tenth from the tables below.
+
+| Word errors, as it writes (95% interval) | Before | Now | More accurate English |
+|---|---:|---:|---:|
+| Clear reading | 4.1% (3.6 to 4.7) | 4.1% (3.6 to 4.6) | 1.9% (1.6 to 2.1) |
+| Harder reading | 8.6% (7.4 to 10.0) | 8.6% (7.4 to 10.0) | 4.3% (3.6 to 5.2) |
+| Conversation, every word wanted | 11.1% (10.3 to 11.9) | 11.0% (10.2 to 11.8) | 8.4% (7.7 to 9.1) |
+| Conversation, fillers unwanted | 9.7% (8.8 to 10.6) | 9.7% (8.9 to 10.6) | 9.9% (9.1 to 10.9) |
+
+Before and now do not differ by more than chance. The switch helps clearly in the first three rows and makes no clear difference
+in the last: Apple's transcriber mishears less, but it writes down every restart, and cleanup does not catch them all. In 7 of
+6,059 clips Apple's text was missing or late and TinyASR's was used. Apple also writes words for plain noise, such as "I" or
+"Yeah, it's". Talkspun drops its text when TinyASR heard no words at all, which was added after this run and would have
+changed one of these clips.
+
+| From the end of the recording to the text, 60 clips | Median | 95th percentile | Longest | Peak memory |
+|---|---:|---:|---:|---:|
+| Before | 66 ms | 126 ms | 184 ms | 72 MB |
+| Now | 0.3 ms | 70 ms | 136 ms | 85 MB |
+| More accurate English | 97 ms | 194 ms | 276 ms | 73 MB, without Apple's system process |
+
+In 44 of the 60 clips the wait was under 10 ms. That takes a pause of about an eighth of a second before the recording ends.
+Without one, the last words still have to be worked out, and the wait can be as long as before.
+
+Apple's transcriber ignores the words in your vocabulary. Talkspun still corrects the spelling afterwards.
+
 ## English
 
 Of 100 words, how many are wrong, missing or extra? Lower is better.
@@ -184,5 +214,6 @@ text Talkspun writes has almost none, so its score hardly moves:
 - We measured 2 of 73 languages.
 - The recordings are public and old. Any of these models may have seen them in training. TinyASR's authors name
   [YODAS](https://huggingface.co/datasets/espnet/yodas3), a collection of YouTube audio, as its main source.
-- LibriSpeech transcripts were also used to look for mistakes while the cleanup was made. The conversation clips were not.
+- LibriSpeech transcripts were also used to look for mistakes while the cleanup was made. The conversation clips were not, until January 2027: the
+  step that removes phrases started twice was written after looking at what was left over in them.
 - Vocabulary, spoken punctuation and self-corrections are not part of this page. See [Cleanup](CLEANUP.md).

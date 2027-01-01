@@ -28,11 +28,17 @@ Everything is in `~/Library/Application Support/Talkspun`, in files that only yo
 
 ## Network
 
-The app downloads language packs from `huggingface.co` when you ask for one, and nothing else. Hugging Face may answer from
-its own file servers; every file is checked against a SHA-256 in the source before it is used. There is no account, no
+The app downloads language packs from `huggingface.co` when you ask for one. Hugging Face may answer from its own file
+servers; every file is checked against a SHA-256 in the source before it is used.
+
+If you switch on "More accurate English" and your Mac does not have Apple's English speech model yet, Talkspun asks macOS to
+download it from Apple. The model runs on your Mac, and your voice is not sent to Apple. The switch is off until you turn it on.
+
+Nothing else uses the network. There is no account, no
 analytics, no update check and no crash report.
 
-All network code is in one file, [PackStore.swift](Sources/TalkspunCore/Speech/PackStore.swift), and
-[a check](scripts/check_network.sh) stops the build if it appears anywhere else. If you inspect the finished app you will also
+All network code is in one file, [PackStore.swift](Sources/TalkspunCore/Speech/PackStore.swift), and the request to macOS is in
+[AppleSpeech.swift](Sources/TalkspunCore/Speech/AppleSpeech.swift). [A check](scripts/check_network.sh) stops the build if either
+appears anywhere else. If you inspect the finished app you will also
 find names like `connect` and `getaddrinfo` in it. They come with the standard library of Rust, which the speech engine
 TinyASR is written in. The engine does not use them.

@@ -8,6 +8,9 @@ public final class AccurateSpeech: SpeechRecognizing, @unchecked Sendable {
     private let english: (any EnglishListening)?
     private let patience: Duration
 
+    /// With fewer words in a whole file, TinyASR has to hear some too. See `finish`.
+    private static let certain = 30
+
     private let lock = NSLock()
     private var isOn = false
     private var live: (utterance: Int, recording: any EnglishRecording)?
@@ -56,14 +59,18 @@ public final class AccurateSpeech: SpeechRecognizing, @unchecked Sendable {
         // Both at once. Whether Apple's answer counts is known when the language is.
         let answer = Answer { try await recording.finish(samples) }
         let heard = try await self.tiny.finish(utterance: utterance, samples: samples)
-        guard heard.language == "en", let text = await answer.text(within: self.patience) else { return heard }
+        // Apple makes up a word or two for a fan or an empty room. TinyASR hears nothing there.
+        guard heard.language == "en", heard.text.hasWords, let text = await answer.text(within: self.patience) else { return heard }
         return RecognizedSpeech(text: text, language: "en")
     }
 
     public func transcribe(_ samples: [Float], progress: (@Sendable (Double) -> Void)?) async throws -> RecognizedSpeech {
         if let helper, try await self.tiny.language(of: samples) == "en",
            let text = try? await helper.transcribe(samples, progress: progress), text.hasWords {
-            return RecognizedSpeech(text: text, language: "en")
+            let apple = RecognizedSpeech(text: text, language: "en")
+            if text.split(whereSeparator: \.isWhitespace).count >= Self.certain { return apple }
+            let heard = try await self.tiny.transcribe(samples, progress: nil)
+            return heard.text.hasWords ? apple : heard
         }
         try Task.checkCancellation()
         return try await self.tiny.transcribe(samples, progress: progress)
