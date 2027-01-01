@@ -277,7 +277,9 @@ private struct Bench {
         let bench = Bench()
         await bench.dictation.start()?.value
         bench.microphone.failure?("The microphone was unplugged")
-        try await Task.sleep(for: .milliseconds(80))
+        // A busy machine can need a while.
+        let end = ContinuousClock.now + .seconds(10)
+        while bench.model.phase != .idle || bench.inserter.inserted.isEmpty, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(5)) }
         #expect(bench.model.phase == .idle)
         #expect(bench.model.notice == "The microphone was unplugged")
         #expect(bench.inserter.inserted == ["Hello There"])
