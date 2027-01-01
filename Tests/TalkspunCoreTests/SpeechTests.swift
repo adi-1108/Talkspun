@@ -69,6 +69,34 @@ import Testing
     }
 }
 
+@Suite struct PauseTests {
+    private func tone(_ seconds: Double, _ level: Float) -> [Float] {
+        (0..<Int(seconds * 16_000)).map { level * sin(Float($0) * 0.2) }
+    }
+
+    @Test func findsThePauseAfterSpeech() throws {
+        let speech = self.tone(1, 0.2) + self.tone(0.3, 0.002)
+        let pause = try #require(Pause(in: speech))
+        #expect(pause.ends(speech) && !pause.ends(self.tone(1, 0.2)))
+        // A quiet voice in a quiet room.
+        let soft = self.tone(1, 0.02) + self.tone(0.3, 0.0005)
+        #expect(try #require(Pause(in: soft)).ends(soft))
+    }
+
+    @Test func makesNoGuessWhenTheRoomIsAsLoudAsTheVoice() {
+        #expect(Pause(in: self.tone(2, 0.05)) == nil)
+        #expect(Pause(in: [Float](repeating: 0, count: 32_000)) == nil)
+        #expect(Pause(in: []) == nil)
+    }
+
+    @Test func aClickIsNotSpeechButAShortWordIs() throws {
+        let speech = self.tone(1, 0.2) + self.tone(0.3, 0.002), pause = try #require(Pause(in: speech))
+        #expect(pause.covers([]))
+        #expect(pause.covers((self.tone(0.1, 0.002) + self.tone(0.02, 0.3) + self.tone(0.1, 0.002))[...]))
+        #expect(!pause.covers((self.tone(0.1, 0.002) + self.tone(0.1, 0.05))[...]))
+    }
+}
+
 private let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
 
 @Suite(.serialized, .enabled(if: models != nil)) struct SpeechModelTests {
@@ -124,12 +152,35 @@ private let models = ProcessInfo.processInfo.environment["TALKSPUN_MODELS"].map 
         #expect(expected.text.contains("Maria") && expected.text.contains("after a pause"), "\(expected.text)")
         #expect(expected.packID == "en-ru-uk")
         for utterance in 1...3 {
-            #expect(try await self.dictate(samples, to: speech, utterance: utterance, speed: [2, 8, 40][utterance - 1]) == expected)
+            let heard = try await self.dictate(samples, to: speech, utterance: utterance, speed: [2, 8, 40][utterance - 1])
+            #expect(heard.text == expected.text && heard.language == expected.language && heard.packID == expected.packID)
+            #expect(heard.words.map(\.start) == expected.words.map(\.start))
+            // Text that was ready at the last pause can end its last word a frame or two earlier.
+            #expect(zip(heard.words, expected.words).allSatisfy { abs($0.end - $1.end) <= 0.081 })
         }
         #expect(speech.reusedChunks > 3)
         // Words are in order and inside the recording.
         let times = expected.words.flatMap { [$0.start, $0.end] }
         #expect(times == times.sorted() && times.last! <= Double(samples.count) / 16_000 + 0.05 && times.first! >= 0)
+    }
+
+    @Test func theTextIsReadyWhenTheKeyIsReleasedInAPause() async throws {
+        let speech = TinySpeech(models: try #require(models), idleSeconds: 60)
+        try await speech.prepare(packs: ["en-ru-uk"], muted: ["ru", "uk"])
+        let quiet = [Float](repeating: 0, count: 8_000)
+        let first = try await self.say("Please send the invoice to the office.") + quiet
+        let more = try await self.say("Then call the bank.") + quiet
+        for (utterance, late) in [[Float](repeating: 0, count: 3_200), more].enumerated() {
+            let buffer = SampleBuffer(), before = speech.readyAnswers
+            buffer.append(first)
+            speech.begin(utterance: utterance, buffer: buffer)
+            try await Task.sleep(for: .milliseconds(1_500))
+            // What is said after the pause must never be lost.
+            buffer.append(late)
+            let heard = try await speech.finish(utterance: utterance, samples: buffer.all())
+            #expect(heard.text == (try await speech.transcribe(first + late)).text)
+            #expect(speech.readyAnswers == before + (late.count == 3_200 ? 1 : 0))
+        }
     }
 
     @Test func neverUsesWorkThatWasDoneForOtherAudio() async throws {

@@ -14,6 +14,10 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         var isRecording = true
         /// Guarded by `engineLock`.
         var pass: SpeechPass?
+        /// Guarded by `engineLock`. The text up to the last pause.
+        var ready: ReadyAnswer?
+        /// Guarded by `engineLock`. Where the last pause was that has been looked at, so no pause is heard twice.
+        var paused = 0
 
         init(utterance: Int, buffer: SampleBuffer) {
             self.utterance = utterance
@@ -50,6 +54,8 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
     private var release: Task<Void, Never>?
     /// Seconds of audio that `finish` did not have to decode again. For tests.
     private(set) var reusedChunks = 0
+    /// Recordings whose text was ready before they ended. For tests.
+    private(set) var readyAnswers = 0
 
     /// Held only for a moment, never during a decode.
     private let stateLock = NSLock()
@@ -245,24 +251,35 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         case .file:
             return try self.pass(over: samples, self.voice(in: samples, among: choice), for: purpose)
         case let .final(work):
-            let guess = work?.pass?.voice ?? self.guess(choice)
-            guard choice.needsCheck else { return try self.pass(over: samples, guess, for: purpose) }
-            // The language check alone decides, exactly as if it ran first. It takes up to 40 ms, so decode in the
-            // likely language meanwhile: usually it is the right one.
-            // Load before sharing the immutable detector with the pass.
-            self.loadLanguageCheck()
-            let detector = self.languageCheck
-            let check = CheckResult()
-            let group = DispatchGroup()
-            DispatchQueue.global(qos: .userInitiated).async(group: group) {
-                check.finish(detector?.voice(in: samples, among: choice) ?? choice.usual)
+            let hints = self.stateLock.withLock { self.hints }
+            if let ready = work?.ready, ready.answers(samples, hints: hints, choice: choice) {
+                self.readyAnswers += 1
+                return ready.speech
             }
-            let attempt = Result { try self.pass(over: samples, guess, for: purpose) { check.rulesOut(guess) } }
-            group.wait() // Also after an error: the check uses models this lock protects.
-            let voice = check.voice ?? guess
-            self.lastVoice = voice
-            return try voice == guess ? attempt.get() : self.pass(over: samples, voice, for: purpose)
+            return try self.final(samples, work, choice)
         }
+    }
+
+    /// The full search in the language that is spoken. Gives up when `abandon` says so. Needs `engineLock`.
+    private func final(_ samples: [Float], _ work: WorkAhead?, _ choice: Repertoire,
+                       abandon: @escaping () -> Bool = { false }) throws -> RecognizedSpeech {
+        let guess = work?.pass?.voice ?? self.guess(choice)
+        guard choice.needsCheck else { return try self.pass(over: samples, guess, for: .final(work), abandon: abandon) }
+        // The language check alone decides, exactly as if it ran first. It takes up to 40 ms, so decode in the
+        // likely language meanwhile: usually it is the right one.
+        // Load before sharing the immutable detector with the pass.
+        self.loadLanguageCheck()
+        let detector = self.languageCheck
+        let check = CheckResult()
+        let group = DispatchGroup()
+        DispatchQueue.global(qos: .userInitiated).async(group: group) {
+            check.finish(detector?.voice(in: samples, among: choice) ?? choice.usual)
+        }
+        let attempt = Result { try self.pass(over: samples, guess, for: .final(work)) { check.rulesOut(guess) || abandon() } }
+        group.wait() // Also after an error: the check uses models this lock protects.
+        let voice = check.voice ?? guess
+        self.lastVoice = voice
+        return try voice == guess ? attempt.get() : self.pass(over: samples, voice, for: .final(work), abandon: abandon)
     }
 
     /// Needs `engineLock`.
@@ -300,7 +317,7 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
             pass = ahead
             work.pass = nil
             self.weights = ahead.weights
-            self.reusedChunks += pass.pushed / SpeechPass.chunk
+            if self.stateLock.withLock({ !work.isRecording }) { self.reusedChunks += pass.pushed / SpeechPass.chunk }
         } else {
             pass = try SpeechPass(voice, self.load(voice.pack), beam: purpose.isPreview ? 1 : 4, hints: hints)
         }
@@ -351,8 +368,17 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
         let (isRecording, choice, hints) = self.stateLock.withLock { (work.isRecording, self.choice, self.hints) }
         guard isRecording else { return nil }
         guard let choice else { return 200 }
+        // The text is ready and nobody has gone on talking. Starting over now would only be in the way.
+        if let ready = work.ready {
+            let from = ready.samples.count, count = work.buffer.count - from
+            if ready.hints == hints, ready.choice == choice, count <= 0 || ready.pause.covers(work.buffer.range(from: from, count: count)[...]) { return 20 }
+            work.ready = nil
+        }
         let chunk = SpeechPass.chunk
-        guard work.buffer.count >= (work.pass?.pushed ?? 0) + chunk else { return 50 }
+        guard work.buffer.count >= (work.pass?.pushed ?? 0) + chunk else {
+            self.answerAhead(work, choice, hints)
+            return 20
+        }
 
         let voice = self.voiceSoFar(count: work.buffer.count, choice) { work.buffer.range(from: 0, count: $0) }
         if work.pass?.voice != voice {
@@ -378,7 +404,26 @@ public final class TinySpeech: SpeechRecognizing, @unchecked Sendable {
             }
         }
         self.releaseWhenIdle()
-        return work.buffer.count >= start + 2 * chunk ? 1 : 50
+        return work.buffer.count >= start + 2 * chunk ? 1 : 20
+    }
+
+    /// Writes down the whole recording at a pause, as if it ended there. Most recordings do end in one: the speaker
+    /// finishes, then lets the key go. Takes the pass over, so only the last sentence is left to do. When the speaker
+    /// goes on, the next calls decode the beginning again while there is time for it. Needs `engineLock`.
+    private func answerAhead(_ work: WorkAhead, _ choice: Repertoire, _ hints: String) {
+        let count = work.buffer.count
+        guard count >= 8_000, count <= ReadyAnswer.longest, count >= work.paused + Pause.frame else { return }
+        let samples = work.buffer.range(from: 0, count: count)
+        guard let pause = Pause(in: samples), pause.ends(samples) else { return }
+        // Still the same pause.
+        if work.paused > 0, pause.covers(samples[min(work.paused, count)...]) { return }
+        work.paused = count
+        let speech = try? self.final(Self.padded(samples), work, choice) {
+            let now = work.buffer.count
+            return now > count && !pause.covers(work.buffer.range(from: count, count: now - count)[...])
+        }
+        work.ready = speech.map { ReadyAnswer(samples: samples, pause: pause, hints: hints, choice: choice, speech: $0) }
+        self.releaseWhenIdle()
     }
 }
 
